@@ -41,4 +41,4 @@ Queried on the verified production host and database:
 
 Do not deploy until the discrepancy between the 38-row production migration ledger and the 39-entry migration journal is reconciled. The SQL schema verification passed, but the migration history count did not match the repository journal.
 
-The production connection string was used only as process environment data and was not displayed or written to a file.
+The production connection string was not displayed in command output or written to a file; it was cleared from the clipboard after use.
