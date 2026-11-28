@@ -2,7 +2,7 @@
 
 ## Status
 
-Checkpoint, migration command, and read-only verification are complete. Stopped before deployment or public endpoint checks because the production migration ledger count does not match the repository journal count.
+Checkpoint, migration command, and read-only verification are complete. Stopped before deployment or public endpoint checks because the production migration ledger differs from the repository journal and a related schema constraint does not match the migration definition.
 
 ## Target and checkpoint
 
@@ -37,8 +37,15 @@ Queried on the verified production host and database:
 - Verification results: configuration statuses remain one `draft` and one `published`; `website_settings.active_theme_id` is `classic-auditoria`; `website_configurations.theme_id` is absent; `announcements.is_public` is `boolean NOT NULL DEFAULT false`; `website_sections.image_asset_id` is `uuid`; the website section config FK is present; the section image FK points to `media_assets` with `SET NULL`; and the publish-history `published_by` FK points to `users` with `SET NULL`.
 - `website_sections` remains at 12 rows.
 
+## Ledger reconciliation
+
+- The missing ledger timestamp is `1789941653340`, journal index 22: `0022_rich_quentin_quire`.
+- That migration adds `users.department_id`, `users.gender`, and a department FK with `ON DELETE RESTRICT`.
+- Both columns exist in production, but the department FK is named `users_department_id_fkey` and reports `NO ACTION`, rather than the migration's `users_department_id_departments_id_fk` and `RESTRICT`.
+- The discrepancy is not repaired. No additional database changes were made during this read-only investigation.
+
 ## Stop condition
 
-Do not deploy until the discrepancy between the 38-row production migration ledger and the 39-entry migration journal is reconciled. The SQL schema verification passed, but the migration history count did not match the repository journal.
+Do not deploy until the missing ledger entry and the differing department FK definition are reconciled. CMS-specific schema verification passed, but the production schema/history is not an exact match for the checked-in migrations.
 
 The production connection string was not displayed in command output or written to a file; it was cleared from the clipboard after use.
