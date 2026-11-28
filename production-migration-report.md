@@ -2,7 +2,7 @@
 
 ## Status
 
-Checkpoint and read-only preflight are complete. Stopped before running migrations, deploying, or checking public endpoints. No production schema or application changes have been made.
+Checkpoint, migration command, and read-only verification are complete. Stopped before deployment or public endpoint checks because the production migration ledger count does not match the repository journal count.
 
 ## Target and checkpoint
 
@@ -28,9 +28,17 @@ Queried on the verified production host and database:
 - `drizzle.__drizzle_migrations`: **38** rows.
 - `website_configurations`: `draft` = 1; `published` = 1.
 - `website_sections`: **12** rows.
+- The repository journal has **39** entries (`idx` 0 through 38). This differs from the count of 38 that was supplied for comparison.
+
+## Migration and verification
+
+- `npm run db:migrate` completed successfully with the verified production URI held only in a fresh PowerShell process.
+- The post-run migration ledger count remains **38**. Its latest row has the timestamp and hash for `0038_sour_dragon_lord.sql`; the stored hash matches the local migration file.
+- Verification results: configuration statuses remain one `draft` and one `published`; `website_settings.active_theme_id` is `classic-auditoria`; `website_configurations.theme_id` is absent; `announcements.is_public` is `boolean NOT NULL DEFAULT false`; `website_sections.image_asset_id` is `uuid`; the website section config FK is present; the section image FK points to `media_assets` with `SET NULL`; and the publish-history `published_by` FK points to `users` with `SET NULL`.
+- `website_sections` remains at 12 rows.
 
 ## Stop condition
 
-The production migration count of 38 is awaiting comparison with the migration journal in `src/db/migrations/meta/_journal.json`. Do not run `npm run db:migrate` until that comparison is confirmed.
+Do not deploy until the discrepancy between the 38-row production migration ledger and the 39-entry migration journal is reconciled. The SQL schema verification passed, but the migration history count did not match the repository journal.
 
-No production connection string or credentials were read or recorded.
+The production connection string was used only as process environment data and was not displayed or written to a file.
