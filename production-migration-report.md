@@ -2,24 +2,35 @@
 
 ## Status
 
-Stopped before production changes. No production database migration, deployment, or endpoint verification was run.
+Checkpoint and read-only preflight are complete. Stopped before running migrations, deploying, or checking public endpoints. No production schema or application changes have been made.
 
-## Completed checks
+## Target and checkpoint
 
-- Active branch: `cms-shared-content`.
-- A fresh PowerShell process reported `DATABASE_URL` empty.
-- The initial worktree contained no tracked modifications; only this empty report file was untracked.
+- Neon project: `ASF FUTA` (`round-lab-28336539`).
+- Default branch: `production` (`br-rapid-frog-ayaguuar`).
+- Database: `asf_futa`.
+- Production compute host verified in Neon: `ep-gentle-frost-ayzpyy1i` (pooler hostname starts `ep-gentle-frost-ayzpyy1i-pooler`).
+- Checkpoint branch: `pre-cms-checkpoint` (`br-frosty-bread-ay0hna9w`), created from `production` with data and schema; expiration set to Never.
+- Checkpoint created: 2026-11-28 13:36:23 (console local time).
+
+## Baseline
+
+The requested baseline queries were run on `production`/`asf_futa`. The initial `updatedBy` column reference failed; the corrected `updated_by` query succeeded. Results:
+
+- `website_configurations`: one `published` row at version 116 and one `draft` row at version 1.
+- `website_sections`: 12 rows, six ordered sections for each configuration.
+- Full query result JSON is saved in `production-migration-baseline.txt`. This local snapshot is intentionally not committed to the repository.
+
+## Read-only preflight
+
+Queried on the verified production host and database:
+
+- `drizzle.__drizzle_migrations`: **38** rows.
+- `website_configurations`: `draft` = 1; `published` = 1.
+- `website_sections`: **12** rows.
 
 ## Stop condition
 
-The supplied Neon project/branch URL redirected to the Neon login page. There is no authenticated console session available, so I could not verify that this is the production project or branch, create the `pre-cms-checkpoint` branch, save the baseline query results, or run the read-only preflight against the production `main` database. The production migration must not proceed until access is available and the target and preflight results are verified.
-
-## Resume requirements
-
-1. Share an authenticated Neon console page for the production project, or complete the checkpoint/preflight steps and provide the non-secret results.
-2. In Neon, create `pre-cms-checkpoint` from the production `main` database and record its creation time.
-3. Save the website configuration and section baseline query output.
-4. Run the preflight queries on the verified `ep-gentle-frost` main host and provide the migration count and query results.
-5. Only after those checks pass, continue with the production migration, verification, deployment, and public endpoint checks.
+The production migration count of 38 is awaiting comparison with the migration journal in `src/db/migrations/meta/_journal.json`. Do not run `npm run db:migrate` until that comparison is confirmed.
 
 No production connection string or credentials were read or recorded.
