@@ -241,6 +241,21 @@ describe("CMS (Website Content)", () => {
     expect(res.status).toBe(200);
     expect(res.body.data.status).toBe("draft");
     expect(res.body.data.copy.hero?.headline).not.toBe(headlineForSave);
+    expect(res.body.data.copy.hero.supportingText).toBeTruthy();
+    expect(res.body.data.copy.about.description).toBeTruthy();
+    expect(res.body.data.copy.life.supportingCopy).toBeTruthy();
+    expect(res.body.data.copy.visit).toMatchObject({
+      headline: "Never Been to ASF Before?",
+      introText: "You don't need to know anyone. You don't need an invitation. You don't need to have everything figured out. Just come.",
+      step1Title: "Show Up",
+      step2Title: "Meet People",
+      step3Title: "Find Your Place",
+      serviceVenue: "ASF Glory Tabernacle, Off Illoyin Street, FUTA Southgate, Akure, Ondo State, Nigeria",
+    });
+    expect(res.body.data.copy.visit.step1Desc).toBeTruthy();
+    expect(res.body.data.copy.visit.step2Desc).toBeTruthy();
+    expect(res.body.data.copy.visit.step3Desc).toBeTruthy();
+    expect(res.body.data.copy.cta.text).toBeTruthy();
   });
 
   it("Factory reset does not touch the live published site", async () => {
