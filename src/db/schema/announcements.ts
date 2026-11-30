@@ -1,7 +1,8 @@
-import { pgTable, uuid, varchar, text, boolean, timestamp, index, check, jsonb } from "drizzle-orm/pg-core";
+import { pgTable, uuid, varchar, text, boolean, timestamp, index, check, jsonb, uniqueIndex } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { users } from "./users.js";
 import { mediaAssets } from "./mediaAssets.js";
+import { reminderRecords } from "./reminderRecords.js";
 
 export interface AnnouncementAudience {
   gender: ("Male" | "Female")[];
@@ -32,6 +33,7 @@ export const announcements = pgTable(
     publishedBy: uuid("published_by").references(() => users.id, { onDelete: "restrict" }),
     publishedAt: timestamp("published_at", { withTimezone: true }),
     archivedAt: timestamp("archived_at", { withTimezone: true }),
+    reminderRecordId: uuid("reminder_record_id").references(() => reminderRecords.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -41,6 +43,7 @@ export const announcements = pgTable(
     index("idx_announcements_category").on(table.category),
     index("idx_announcements_publish_at").on(table.publishAt),
     index("idx_announcements_audience").using("gin", table.audience),
+    uniqueIndex("uq_announcements_reminder_record_id").on(table.reminderRecordId),
     check(
       "chk_announcements_status",
       sql`${table.status} IN ('Draft', 'Scheduled', 'Pending Review', 'Revision Requested', 'Approved', 'Published', 'Archived')`

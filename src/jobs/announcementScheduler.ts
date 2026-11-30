@@ -1,60 +1,44 @@
 import cron from "node-cron";
-import { recurringServices } from "../config/recurringServices.config.js";
-import * as service from "../modules/announcements/announcements.service.js";
+import { env } from "../config/env.config.js";
+import { processDueReminders, reconcileReminders } from "../modules/reminders/reminder.service.js";
 import { logSystemEvent } from "../utils/systemEventLogger.js";
-
-function isSameDayAndTime(dayOfWeek: number, time: string, offsetMinutes: number, now: Date) {
-  const target = new Date(now);
-  target.setHours(0, 0, 0, 0);
-  const [h, m] = time.split(":").map(Number);
-  target.setHours(h, m, 0, 0);
-  target.setMinutes(target.getMinutes() - offsetMinutes);
-
-  return (
-    now.getDay() === dayOfWeek &&
-    now.getHours() === target.getHours() &&
-    now.getMinutes() === target.getMinutes()
-  );
-}
 
 export let lastSchedulerRunAt: Date | null = null;
 
-async function postAnnouncement(title: string, message: string) {
-  await service.createAnnouncement(
-    {
-      title,
-      message,
-      category: "Urgent",
-      priority: "Urgent",
-      isUrgent: true,
-      isPublic: false,
-      attachmentAssetIds: [],
-      audience: { gender: [], subgroups: [], levels: [] },
-    },
-    null as unknown as string
-  );
-  await logSystemEvent({
-    component: "Sync Worker",
-    severity: "Success",
-    event: "Scheduled announcement posted",
-    message: title,
-  });
+export function reminderWorkerCronExpression(intervalSeconds: number) {
+  if (!Number.isInteger(intervalSeconds) || intervalSeconds < 1 || intervalSeconds > 60) {
+    throw new RangeError("REMINDER_WORKER_INTERVAL_SECONDS must be between 1 and 60");
+  }
+  return intervalSeconds < 60 ? `*/${intervalSeconds} * * * * *` : "* * * * *";
 }
 
 export function startAnnouncementScheduler() {
-  cron.schedule("* * * * *", async () => {
+  const run = async () => {
     lastSchedulerRunAt = new Date();
-    const now = new Date();
-
-    for (const svc of recurringServices) {
-      if (isSameDayAndTime(svc.dayOfWeek, svc.time, 30, now)) {
-        await postAnnouncement(`${svc.name} — Starting Soon`, `${svc.name} starts in 30 minutes.`);
+    try {
+      await reconcileReminders();
+      const processed = await processDueReminders();
+      if (processed > 0) {
+        await logSystemEvent({
+          component: "Reminder Worker",
+          severity: "Success",
+          event: "Reminder batch processed",
+          message: `${processed} due reminder(s) processed`,
+        });
       }
-      if (isSameDayAndTime(svc.dayOfWeek, svc.time, 0, now)) {
-        await postAnnouncement(`${svc.name} — Started`, `${svc.name} has started.`);
-      }
+    } catch (error) {
+      await logSystemEvent({
+        component: "Reminder Worker",
+        severity: "Error",
+        event: "Reminder worker failed",
+        message: error instanceof Error ? error.message.slice(0, 500) : "Unknown reminder worker error",
+      });
     }
-  });
+  };
+
+  const cronExpression = reminderWorkerCronExpression(env.REMINDER_WORKER_INTERVAL_SECONDS);
+  cron.schedule(cronExpression, run, { timezone: "Africa/Lagos" });
+  void run();
 
   console.log("Announcement scheduler started");
 }

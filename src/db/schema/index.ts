@@ -34,3 +34,5 @@ export * from "./userCapabilities.js";
 export * from "./auditLogs.js";
 export * from "./governanceRequests.js";
 export * from "./handovers.js";
+export * from "./reminderRecords.js";
+export * from "./pushSubscriptions.js";

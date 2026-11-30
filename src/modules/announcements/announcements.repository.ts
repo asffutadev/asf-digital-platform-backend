@@ -48,8 +48,18 @@ function ltePublishAt(now: Date) {
 }
 
 export async function createAnnouncement(input: typeof announcements.$inferInsert) {
-  const [row] = await db.insert(announcements).values(input).returning({ id: announcements.id });
-  return row ? findById(row.id) : null;
+  const insert = db.insert(announcements).values(input);
+  const [row] = input.reminderRecordId
+    ? await insert.onConflictDoNothing({ target: announcements.reminderRecordId }).returning({ id: announcements.id })
+    : await insert.returning({ id: announcements.id });
+  if (row) return findById(row.id);
+  if (!input.reminderRecordId) return null;
+  const [existing] = await db
+    .select({ id: announcements.id })
+    .from(announcements)
+    .where(eq(announcements.reminderRecordId, input.reminderRecordId))
+    .limit(1);
+  return existing ? findById(existing.id) : null;
 }
 
 export async function findById(id: string, viewer?: Viewer, includeAll = false) {
