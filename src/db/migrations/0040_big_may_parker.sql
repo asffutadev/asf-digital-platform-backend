@@ -1,0 +1,3 @@
+ALTER TABLE "announcements" ADD COLUMN "reminder_record_id" uuid;--> statement-breakpoint
+ALTER TABLE "announcements" ADD CONSTRAINT "announcements_reminder_record_id_reminder_records_id_fk" FOREIGN KEY ("reminder_record_id") REFERENCES "public"."reminder_records"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+CREATE UNIQUE INDEX "uq_announcements_reminder_record_id" ON "announcements" USING btree ("reminder_record_id");

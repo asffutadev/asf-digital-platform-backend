@@ -20,6 +20,12 @@ const envSchema = z.object({
   CLOUDINARY_API_SECRET: z.string().optional(),
 
   COOKIE_SECRET: z.string().min(16, "COOKIE_SECRET must be at least 16 characters"),
+  VAPID_PUBLIC_KEY: z.string().optional(),
+  VAPID_PRIVATE_KEY: z.string().optional(),
+  VAPID_SUBJECT: z.string().optional(),
+  REMINDER_HORIZON_DAYS: z.coerce.number().int().positive().default(14),
+  REMINDER_RECOVERY_WINDOW_MINUTES: z.coerce.number().int().nonnegative().default(5),
+  REMINDER_WORKER_INTERVAL_SECONDS: z.coerce.number().int().min(1).max(60).default(60),
 });
 
 const parsed = envSchema.safeParse(process.env);

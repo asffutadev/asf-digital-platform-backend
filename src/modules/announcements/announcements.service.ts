@@ -60,7 +60,7 @@ function viewerFromUser(user: NonNullable<Express.Request["user"]>): Viewer {
   return { id: user.id };
 }
 
-export async function createAnnouncement(input: CreateAnnouncementInput, createdBy: string) {
+export async function createAnnouncement(input: CreateAnnouncementInput, createdBy: string | null, reminderRecordId?: string) {
   await assertAssets(input.imageAssetId, input.attachmentAssetIds);
   const announcement = await repo.createAnnouncement({
     title: input.title,
@@ -78,6 +78,7 @@ export async function createAnnouncement(input: CreateAnnouncementInput, created
     publishedBy: input.isUrgent ? createdBy : null,
     publishedAt: input.isUrgent ? new Date() : null,
     createdBy,
+    ...(reminderRecordId ? { reminderRecordId } : {}),
   });
   return announcement ? toAnnouncement(announcement) : null;
 }

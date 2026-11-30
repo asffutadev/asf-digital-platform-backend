@@ -3,6 +3,7 @@ import { db, pool } from "../index.js";
 import { bibleBooks, bibleTranslations, bibleVerses } from "../schema/index.js";
 import { canonicalBooks } from "./bibleBooksData.js";
 import { parseBibleFile } from "./bibleParsers.js";
+import { removeNivOmittedVersePlaceholders } from "./bibleSeedData.js";
 
 async function seedBible() {
   const [translationId, displayName, filePath] = process.argv.slice(2);
@@ -21,6 +22,11 @@ async function seedBible() {
   console.log(`Reading ${filePath}...`);
   const raw = fs.readFileSync(filePath, "utf-8");
   const data = JSON.parse(raw);
+
+  const omittedNivVerses = removeNivOmittedVersePlaceholders(data, translationId);
+  if (omittedNivVerses > 0) {
+    console.log(`Skipping ${omittedNivVerses} intentionally omitted NIV verse placeholders.`);
+  }
 
   console.log("Detecting file format...");
   const verses = parseBibleFile(data);
