@@ -5,7 +5,7 @@ import { createBibleStudySchema, updateBibleStudySchema, createSeriesSchema, bib
 import * as service from "./bibleStudy.service.js";
 import { sendSuccess } from "../../utils/apiResponse.js";
 import { AppError } from "../../errors/appError.js";
-import { extractAllStudies } from "../../utils/pdfOutlineExtractor.js";
+import { extractAllStudies, extractDocumentMetadata } from "../../utils/pdfOutlineExtractor.js";
 import * as aliasRepo from "./outlineAliases.repository.js";
 import * as bookAliasRepo from "./bibleBookAliases.repository.js";
 import { hasOffice } from "../authorization/authorization.repository.js";
@@ -74,11 +74,24 @@ export async function uploadOutline(req: Request, res: Response, next: NextFunct
       throw AppError.badRequest("No PDF file was uploaded", "NO_FILE");
     }
 
+    if (!req.file.buffer.subarray(0, 5).equals(Buffer.from("%PDF-"))) {
+      throw AppError.badRequest("This file is not a valid PDF.", "INVALID_PDF");
+    }
+
     let extractedText: string;
+    let pageCount = 0;
+    let pages: { pageNumber: number; text: string; empty: boolean }[] = [];
     try {
       const parser = new PDFParse({ data: req.file.buffer });
       try {
-        extractedText = (await parser.getText()).text;
+        const textResult = await parser.getText();
+        extractedText = textResult.text;
+        pageCount = textResult.total || textResult.pages.length;
+        pages = textResult.pages.map((page, index) => ({
+          pageNumber: index + 1,
+          text: page.text || "",
+          empty: !page.text?.trim(),
+        }));
       } finally {
         await parser.destroy();
       }
@@ -91,8 +104,16 @@ export async function uploadOutline(req: Request, res: Response, next: NextFunct
 
     if (extractedText.trim().length < 20) {
       throw AppError.badRequest(
-        "This PDF does not contain enough extractable text. Scanned PDFs are not supported; upload a text-based PDF.",
+        "This PDF does not contain enough extractable text. It may be scanned or empty.",
         "PDF_TEXT_NOT_FOUND"
+      );
+    }
+
+    const emptyPages = pages.filter((page) => page.empty).map((page) => page.pageNumber);
+    if (emptyPages.length > 0) {
+      throw AppError.badRequest(
+        `Text could not be extracted from PDF page(s): ${emptyPages.join(", ")}.`,
+        "PARTIAL_PDF_TEXT"
       );
     }
 
@@ -110,10 +131,29 @@ export async function uploadOutline(req: Request, res: Response, next: NextFunct
       mimeType: "application/pdf",
     });
     const includeRawText = req.query.includeRawText === "true";
+    const metadata = extractDocumentMetadata(extractedText, pageCount);
+    const duplicateLessonNumbers = studies
+      .map((study) => study.lessonNumberGuess)
+      .filter((value, index, values) => value !== null && values.indexOf(value) !== index);
+    const warnings = [
+      ...metadata.warnings,
+      ...(duplicateLessonNumbers.length > 0
+        ? [`Duplicate study numbers detected: ${[...new Set(duplicateLessonNumbers)].join(", ")}.`]
+        : []),
+      ...(pageCount !== pages.length
+        ? ["The extracted page count did not match the PDF page report."]
+        : []),
+    ];
 
     return sendSuccess(
       res,
       {
+        document: {
+          ...metadata,
+          warnings,
+        },
+        pageCount,
+        pagesProcessed: pages.length,
         studiesFound: studies.length,
         studies,
         outlineAsset,
