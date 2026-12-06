@@ -1,6 +1,8 @@
 import type { IMailerAdapter } from "./mailerAdapter.interface.js";
 import { ConsoleMailerAdapter } from "./consoleMailerAdapter.js";
+import { ResendMailerAdapter } from "./resendMailerAdapter.js";
+import { env } from "../../config/env.config.js";
 
-// Swap this line alone when a real provider (e.g. Resend, SMTP) is ready later —
-// nothing else in the app needs to change.
-export const mailer: IMailerAdapter = new ConsoleMailerAdapter();
+export const mailer: IMailerAdapter = env.NODE_ENV === "production"
+  ? new ResendMailerAdapter()
+  : new ConsoleMailerAdapter();

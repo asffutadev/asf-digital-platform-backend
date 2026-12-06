@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, or, isNull, gt, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, ne, or, isNull, gt, sql } from "drizzle-orm";
 import { db } from "../../db/index.js";
 import { announcements, events, mediaAssets } from "../../db/schema/index.js";
 
@@ -9,26 +9,42 @@ const publicProgramFields = {
   location: events.location,
   description: events.description,
   guestMinister: events.speaker,
-  programType: sql<string>`CASE
-    WHEN ${events.mode} = 'Online / Zoom' THEN 'Online'
-    WHEN ${events.mode} IN ('In-Person', 'Hybrid') THEN 'Physical'
-  END`,
+  programType: events.category,
   imageUrl: sql<string | null>`COALESCE(${mediaAssets.secureUrl}, ${events.imageUrl})`,
   status: events.status,
 };
 
-export async function listPrograms(page: number, limit: number, when: "upcoming" | "past") {
+function publicEventWhere(now: Date) {
+  return and(
+    eq(events.status, "Active"),
+    eq(events.isPublic, true),
+    ne(events.category, "Administrative"),
+    sql`COALESCE((${events.audience}->>'memberOnly')::boolean, false) = false`,
+    sql`COALESCE((${events.audience}->>'executiveOnly')::boolean, false) = false`,
+    sql`COALESCE((${events.audience}->>'restricted')::boolean, false) = false`,
+    sql`COALESCE(jsonb_array_length(${events.audience}->'gender'), 0) = 0`,
+    sql`COALESCE(jsonb_array_length(${events.audience}->'subgroups'), 0) = 0`,
+    sql`COALESCE(jsonb_array_length(${events.audience}->'levels'), 0) = 0`,
+  );
+}
+
+export async function listPublicEvents(
+  page: number,
+  limit: number,
+  filter: "upcoming" | "past" | "all",
+) {
   const offset = (page - 1) * limit;
   const now = new Date();
-  const where = when === "upcoming"
-    ? and(eq(events.status, "Active"), sql`${events.startTime} >= ${now}`)!
-    : and(
-        or(eq(events.status, "Active"), eq(events.status, "Cancelled"))!,
-        sql`${events.startTime} < ${now}`,
-      )!;
+  const baseWhere = publicEventWhere(now);
+  const where = filter === "upcoming"
+    ? and(baseWhere, sql`${events.startTime} >= ${now}`)!
+    : filter === "past"
+      ? and(baseWhere, sql`${events.startTime} < ${now}`)!
+      : baseWhere!;
+  const ordering = filter === "past" ? desc(events.startTime) : asc(events.startTime);
   const [rows, totals] = await Promise.all([
     db.select(publicProgramFields).from(events).leftJoin(mediaAssets, eq(events.imageAssetId, mediaAssets.id))
-      .where(where).orderBy(asc(events.startTime)).limit(limit).offset(offset),
+      .where(where).orderBy(ordering).limit(limit).offset(offset),
     db.select({ count: count() }).from(events).where(where),
   ]);
   return {
@@ -42,9 +58,32 @@ export async function listPrograms(page: number, limit: number, when: "upcoming"
 
 export async function findProgram(id: string) {
   const [row] = await db.select(publicProgramFields).from(events).leftJoin(mediaAssets, eq(events.imageAssetId, mediaAssets.id))
-    .where(and(eq(events.id, id), or(eq(events.status, "Active"), eq(events.status, "Cancelled"))))
+    .where(and(
+      eq(events.id, id),
+      publicEventWhere(new Date()),
+    ))
     .limit(1);
   return row ? { ...row, status: row.status === "Active" ? "Published" : row.status } : null;
+}
+
+export async function listPrograms(page: number, limit: number, when: "upcoming" | "past") {
+  return listPublicEvents(page, limit, when);
+}
+
+export async function getFeaturedPublicEvent() {
+  const now = new Date();
+  const [row] = await db
+    .select(publicProgramFields)
+    .from(events)
+    .leftJoin(mediaAssets, eq(events.imageAssetId, mediaAssets.id))
+    .where(and(
+      publicEventWhere(now),
+      eq(events.isFeatured, true),
+      sql`${events.startTime} >= ${now}`,
+    ))
+    .orderBy(asc(events.startTime))
+    .limit(1);
+  return row ? { ...row, status: "Published" } : null;
 }
 
 const publicAnnouncementFields = {

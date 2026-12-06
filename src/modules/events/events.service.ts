@@ -17,6 +17,8 @@ function toProgram(row: EventRow) {
     imageAssetId: event.imageAssetId,
     imageUrl: row.imageAssetUrl ?? event.imageUrl,
     status: event.status === "Active" ? "Published" : event.status,
+    isPublic: event.isPublic,
+    isFeatured: event.isFeatured,
     archived: event.startTime.getTime() < Date.now() - 90 * 24 * 60 * 60 * 1000,
     createdBy: event.createdBy,
     createdAt: event.createdAt,
@@ -45,6 +47,8 @@ export async function createEvent(input: CreateEventInput, createdBy: string) {
     createdBy,
     category: "Fellowship",
     status: "Draft",
+    isPublic: input.isPublic ?? false,
+    isFeatured: input.isFeatured ?? false,
   });
   return row ? toProgram(row) : null;
 }
@@ -86,6 +90,8 @@ export async function updateEvent(id: string, input: UpdateEventInput) {
     ...(input.guestMinister !== undefined ? { speaker: input.guestMinister } : {}),
     ...(input.programType !== undefined ? { mode: input.programType === "Online" ? "Online / Zoom" : "In-Person" } : {}),
     ...(input.imageAssetId !== undefined ? { imageAssetId: input.imageAssetId } : {}),
+    ...(input.isPublic !== undefined ? { isPublic: input.isPublic } : {}),
+    ...(input.isFeatured !== undefined ? { isFeatured: input.isFeatured } : {}),
   });
   return row ? toProgram(row) : null;
 }

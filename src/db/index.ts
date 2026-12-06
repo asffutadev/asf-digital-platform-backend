@@ -5,7 +5,10 @@ import * as schema from "./schema/index.js";
 
 export const pool = new Pool({
   connectionString: env.DATABASE_URL,
-  ssl: { rejectUnauthorized: false },
+  ssl: env.NODE_ENV === "production" ? { rejectUnauthorized: true } : undefined,
+  max: env.DATABASE_POOL_MAX,
+  idleTimeoutMillis: env.DATABASE_IDLE_TIMEOUT_MS,
+  connectionTimeoutMillis: env.DATABASE_CONNECTION_TIMEOUT_MS,
 });
 
 export const db = drizzle(pool, { schema });

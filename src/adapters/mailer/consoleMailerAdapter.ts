@@ -6,7 +6,7 @@ export class ConsoleMailerAdapter implements IMailerAdapter {
     console.log(`To: ${to}`);
     console.log(`Name: ${name}`);
     console.log(`Purpose: ${purpose}`);
-    console.log(`Link: ${magicLinkUrl}`);
+    console.log("Link: redacted; configure a real mail provider outside development/test");
     console.log("────────────────────────────────────────────────\n");
   }
 }
