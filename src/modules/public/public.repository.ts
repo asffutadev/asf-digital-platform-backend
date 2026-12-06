@@ -19,12 +19,7 @@ function publicEventWhere(now: Date) {
     eq(events.status, "Active"),
     eq(events.isPublic, true),
     ne(events.category, "Administrative"),
-    sql`COALESCE((${events.audience}->>'memberOnly')::boolean, false) = false`,
-    sql`COALESCE((${events.audience}->>'executiveOnly')::boolean, false) = false`,
-    sql`COALESCE((${events.audience}->>'restricted')::boolean, false) = false`,
-    sql`COALESCE(jsonb_array_length(${events.audience}->'gender'), 0) = 0`,
-    sql`COALESCE(jsonb_array_length(${events.audience}->'subgroups'), 0) = 0`,
-    sql`COALESCE(jsonb_array_length(${events.audience}->'levels'), 0) = 0`,
+    sql`${events.audience} = '{"memberOnly":false,"executiveOnly":false,"restricted":false,"gender":[],"subgroups":[],"levels":[]}'::jsonb`,
   );
 }
 

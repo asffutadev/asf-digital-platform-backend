@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import { PDFParse } from "pdf-parse";
-import { extractAllStudies } from "../src/utils/pdfOutlineExtractor.js";
+import { extractAllStudies, extractDocumentMetadata } from "../src/utils/pdfOutlineExtractor.js";
 
 const aliases = {
   studyMarker: ["Study"],
@@ -20,6 +20,99 @@ const aliases = {
 };
 
 describe("Bible Study outline extraction", () => {
+  it("extracts the supplied Triumphant Believer manual structure", async () => {
+    const parser = new PDFParse({
+      data: await readFile("tests/fixtures/The_Triumphant_Believer_Bible_Study_Outline.pdf"),
+    });
+    const textResult = await parser.getText();
+    await parser.destroy();
+
+    const exactAliases = {
+      ...aliases,
+      textRef: ["Text", "Texts", "Scripture"],
+      subTheme: ["Sub-Theme", "Sub Theme"],
+    };
+    const studies = await extractAllStudies(
+      textResult.text,
+      exactAliases,
+      async () => null,
+    );
+    const metadata = extractDocumentMetadata(textResult.text, textResult.total);
+
+    expect(textResult.total).toBe(8);
+    expect(metadata).toMatchObject({
+      title: "The Triumphant Believer",
+      academicSession: "2026/2027",
+      pageCount: 8,
+      subThemes: ["Position of Victory", "Walking in Victory"],
+    });
+    expect(studies).toHaveLength(5);
+    expect(studies.map(({ extracted }) => extracted.title)).toEqual([
+      "Salvation: Jesus the Great Sacrifice",
+      "Salvation: Access Through Christ",
+      "Prayer: The Fatherhood of God",
+      "Prayer: A System of Survival",
+      "Prayer and the Ministry of the Word",
+    ]);
+    expect(studies.map(({ extracted }) => extracted.subTheme)).toEqual([
+      "Position of Victory",
+      "Position of Victory",
+      "Walking in Victory",
+      "Walking in Victory",
+      "Walking in Victory",
+    ]);
+    expect(studies.map(({ extracted }) => extracted.memoryVerseRef)).toEqual([
+      "Romans 5:18 (NKJV)",
+      "John 14:6",
+      "Matthew 6:9",
+      "Luke 18:1 (KJV)",
+      "Acts 6:4 (NIV)",
+    ]);
+  });
+
+  it("extracts document metadata and preserves AIM/AIMS and Text/Texts variations", async () => {
+    const rawText = [
+      "THE TRIUMPHANT BELIEVER",
+      "2026/2027",
+      "Position of Victory",
+      "STUDY 1",
+      "Salvation: Jesus the Great Sacrifice",
+      "Texts: Hebrews 9:11-27; 1 Peter 1:18-19",
+      "AIMS:",
+      "To enlighten us.",
+      "To make us understand.",
+      "MEMORY VERSE: Romans 5:18 (NKJV)",
+      "But the sacrifice was for sin.",
+    ].join("\n");
+
+    const studies = await extractAllStudies(
+      rawText,
+      aliases,
+      async () => null,
+    );
+
+    expect(studies).toHaveLength(1);
+    expect(studies[0].extracted.lessonNumber).toBe(1);
+    expect(studies[0].extracted.title).toBe("Salvation: Jesus the Great Sacrifice");
+    expect(studies[0].extracted.subTheme).toBe("Position of Victory");
+    expect(studies[0].extracted.textScriptures).toEqual([
+      "Hebrews 9:11-27",
+      "1 Peter 1:18-19",
+    ]);
+    expect(studies[0].extracted.aims).toEqual([
+      "To enlighten us.",
+      "To make us understand.",
+    ]);
+    expect(studies[0].extracted.memoryVerseText).toContain("sacrifice");
+
+    expect(extractDocumentMetadata(rawText, 8)).toMatchObject({
+      title: "The Triumphant Believer",
+      academicSession: "2026/2027",
+      pageCount: 8,
+      subThemes: ["Position of Victory"],
+    });
+  });
+
   it("extracts every required field from the sample outline", async () => {
     const parser = new PDFParse({ data: await readFile("tests/fixtures/sample-bible-study.pdf") });
     const text = (await parser.getText()).text;

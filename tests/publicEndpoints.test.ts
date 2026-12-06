@@ -130,6 +130,22 @@ describe("Public programs and announcements", () => {
         audience: { memberOnly: false, executiveOnly: false, restricted: true, subgroups: ["Choir"], gender: [], levels: [] },
         createdBy: publicity.id,
       },
+      {
+        title: "Unknown-restriction Public-looking Program",
+        startTime: new Date(Date.now() + 86400000),
+        status: "Active",
+        isPublic: true,
+        audience: JSON.parse('{"memberOnly":false,"executiveOnly":false,"restricted":false,"gender":[],"subgroups":[],"levels":[],"futureAudienceRule":true}'),
+        createdBy: publicity.id,
+      },
+      {
+        title: "Malformed-audience Public-looking Program",
+        startTime: new Date(Date.now() + 86400000),
+        status: "Active",
+        isPublic: true,
+        audience: JSON.parse('{"memberOnly":"false","executiveOnly":false,"restricted":false,"gender":[],"subgroups":[],"levels":[]}'),
+        createdBy: publicity.id,
+      },
     ]).returning({ id: events.id });
     eventIds.push(...restrictedEvents.map((row) => row.id));
     const [pastActive] = await db.insert(events).values({
