@@ -1,0 +1,1 @@
+ALTER TABLE "events" ADD COLUMN "audience" jsonb DEFAULT '{"memberOnly":false,"executiveOnly":false,"restricted":false,"gender":[],"subgroups":[],"levels":[]}'::jsonb NOT NULL;

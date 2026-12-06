@@ -28,25 +28,35 @@ import { governanceRouter } from "./modules/governance/governance.routes.js";
 import { handoverRouter } from "./modules/handover/handover.routes.js";
 import { publicityRouter } from "./modules/publicity/publicity.routes.js";
 import { pushSubscriptionsRouter } from "./modules/reminders/pushSubscriptions.routes.js";
+import { globalRateLimiter } from "./middleware/globalRateLimiter.js";
+import { requireTrustedOrigin } from "./middleware/requireTrustedOrigin.js";
+import { pool } from "./db/index.js";
 
 
 export const app = express();
 
 app.set("trust proxy", 1);
 
-app.use(helmet());
+app.disable("x-powered-by");
+app.use(helmet({
+  hsts: env.NODE_ENV === "production",
+}));
 
 app.use(
   cors({
     origin(origin, callback) {
-      const allowedOrigins = new Set([
-        env.FRONTEND_URL,
-        "http://localhost:3000",
-        "http://localhost:5173",
-        "http://localhost:4173",
-        "http://127.0.0.1:4173",
-        "http://127.0.0.1:3000",
-      ]);
+      const allowedOrigins = new Set(
+        env.NODE_ENV === "production"
+          ? [new URL(env.FRONTEND_URL).origin]
+          : [
+              new URL(env.FRONTEND_URL).origin,
+              "http://localhost:3000",
+              "http://localhost:5173",
+              "http://localhost:4173",
+              "http://127.0.0.1:4173",
+              "http://127.0.0.1:3000",
+            ]
+      );
       if (!origin || allowedOrigins.has(origin)) {
         callback(null, true);
         return;
@@ -58,7 +68,9 @@ app.use(
 );
 
 app.use(cookieParser());
-app.use(express.json());
+app.use(express.json({ limit: "1mb" }));
+app.use(globalRateLimiter);
+app.use(requireTrustedOrigin);
 
 
 app.use("/api/auth", authRouter);
@@ -93,4 +105,13 @@ app.use(errorHandler);
 
 app.get("/health", (_req, res) => {
   res.status(200).json({ status: "ok", environment: env.NODE_ENV });
+});
+
+app.get("/ready", async (_req, res) => {
+  try {
+    await pool.query("SELECT 1");
+    res.status(200).json({ status: "ready" });
+  } catch {
+    res.status(503).json({ status: "not_ready" });
+  }
 });

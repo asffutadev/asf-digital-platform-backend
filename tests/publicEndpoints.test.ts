@@ -36,6 +36,8 @@ describe("Public programs and announcements", () => {
       speaker: "Guest Minister",
       mode: "In-Person",
       status: "Active",
+      isPublic: true,
+      isFeatured: true,
       createdBy: publicity.id,
     }).returning();
     eventIds.push(active.id);
@@ -45,6 +47,7 @@ describe("Public programs and announcements", () => {
       startTime: new Date(Date.now() + 172800000),
       mode: "Online / Zoom",
       status: "Active",
+      isPublic: true,
       createdBy: publicity.id,
     }).returning();
     eventIds.push(online.id);
@@ -54,6 +57,7 @@ describe("Public programs and announcements", () => {
       startTime: new Date(Date.now() + 259200000),
       mode: "Hybrid",
       status: "Active",
+      isPublic: true,
       createdBy: publicity.id,
     }).returning();
     eventIds.push(hybrid.id);
@@ -64,6 +68,7 @@ describe("Public programs and announcements", () => {
         startTime: new Date(Date.now() + (4 + index) * 86400000),
         mode: "In-Person" as const,
         status: "Active" as const,
+        isPublic: true,
         createdBy: publicity.id,
       })),
     ).returning({ id: events.id });
@@ -79,16 +84,71 @@ describe("Public programs and announcements", () => {
       title: "Cancelled Past Program",
       startTime: new Date(Date.now() - 86400000),
       status: "Cancelled",
+      isPublic: true,
       createdBy: publicity.id,
     }).returning();
     eventIds.push(cancelled.id);
+    const [administrative] = await db.insert(events).values({
+      title: "Administrative Internal Program",
+      category: "Administrative",
+      startTime: new Date(Date.now() + 86400000),
+      status: "Active",
+      isPublic: true,
+      createdBy: publicity.id,
+    }).returning();
+    eventIds.push(administrative.id);
+    const [unapproved] = await db.insert(events).values({
+      title: "Unapproved Public-looking Program",
+      startTime: new Date(Date.now() + 86400000),
+      status: "Active",
+      isPublic: false,
+      createdBy: publicity.id,
+    }).returning();
+    eventIds.push(unapproved.id);
+    const restrictedEvents = await db.insert(events).values([
+      {
+        title: "Member-only Public-looking Program",
+        startTime: new Date(Date.now() + 86400000),
+        status: "Active",
+        isPublic: true,
+        audience: { memberOnly: true, executiveOnly: false, restricted: false, gender: [], subgroups: [], levels: [] },
+        createdBy: publicity.id,
+      },
+      {
+        title: "Executive-only Public-looking Program",
+        startTime: new Date(Date.now() + 86400000),
+        status: "Active",
+        isPublic: true,
+        audience: { memberOnly: false, executiveOnly: true, restricted: false, gender: [], subgroups: [], levels: [] },
+        createdBy: publicity.id,
+      },
+      {
+        title: "Subgroup-restricted Public-looking Program",
+        startTime: new Date(Date.now() + 86400000),
+        status: "Active",
+        isPublic: true,
+        audience: { memberOnly: false, executiveOnly: false, restricted: true, subgroups: ["Choir"], gender: [], levels: [] },
+        createdBy: publicity.id,
+      },
+    ]).returning({ id: events.id });
+    eventIds.push(...restrictedEvents.map((row) => row.id));
     const [pastActive] = await db.insert(events).values({
       title: "Past Published Program",
       startTime: new Date(Date.now() - 172800000),
       status: "Active",
+      isPublic: true,
       createdBy: publicity.id,
     }).returning();
     eventIds.push(pastActive.id);
+    const [featuredUnapproved] = await db.insert(events).values({
+      title: "Featured Unapproved Program",
+      startTime: new Date(Date.now() + 43200000),
+      status: "Draft",
+      isPublic: false,
+      isFeatured: true,
+      createdBy: publicity.id,
+    }).returning();
+    eventIds.push(featuredUnapproved.id);
 
     const [publicAnnouncement] = await db.insert(announcements).values({
       title: "Public notice",
@@ -153,6 +213,9 @@ describe("Public programs and announcements", () => {
     const upcomingLimit20 = await request(app).get("/api/public/programs?when=upcoming&limit=20");
     const past = await request(app).get("/api/public/programs?when=past&limit=50");
     const announcementRows = await request(app).get("/api/public/announcements?limit=50");
+    const publicEventsUpcoming = await request(app).get("/api/public/events?filter=upcoming&limit=50");
+    const publicEventsPast = await request(app).get("/api/public/events?filter=past&limit=50");
+    const publicFeatured = await request(app).get("/api/public/events/featured");
 
     console.log("PUBLIC_UPCOMING_RAW=" + JSON.stringify(upcoming.body));
     console.log("PUBLIC_UPCOMING_DATA_LENGTH=" + upcoming.body.data.length);
@@ -166,10 +229,25 @@ describe("Public programs and announcements", () => {
     console.log("PUBLIC_ANNOUNCEMENTS_RAW=" + JSON.stringify(announcementRows.body));
     console.log("PUBLIC_ANNOUNCEMENTS_DATA_LENGTH=" + announcementRows.body.data.length);
     console.log("PUBLIC_ANNOUNCEMENTS_META_TOTAL=" + announcementRows.body.meta.total);
+    console.log("PUBLIC_EVENTS_UPCOMING_RAW=" + JSON.stringify(publicEventsUpcoming.body));
+    console.log("PUBLIC_FEATURED_RAW=" + JSON.stringify(publicFeatured.body));
 
     expect(upcoming.status).toBe(200);
     expect(past.status).toBe(200);
     expect(announcementRows.status).toBe(200);
+    expect(publicEventsUpcoming.status).toBe(200);
+    expect(publicEventsPast.status).toBe(200);
+    expect(publicFeatured.status).toBe(200);
+    expect(publicEventsUpcoming.body.data.events.find((row: any) => row.id === active.id)).toBeDefined();
+    expect(publicEventsUpcoming.body.data.events.some((row: any) => row.id === draft.id)).toBe(false);
+    expect(publicEventsUpcoming.body.data.events.some((row: any) => row.id === cancelled.id)).toBe(false);
+    expect(publicEventsUpcoming.body.data.events.some((row: any) => row.id === administrative.id)).toBe(false);
+    expect(publicEventsUpcoming.body.data.events.some((row: any) => row.id === unapproved.id)).toBe(false);
+    for (const restricted of restrictedEvents) {
+      expect(publicEventsUpcoming.body.data.events.some((row: any) => row.id === restricted.id)).toBe(false);
+    }
+    expect(publicEventsPast.body.data.events.find((row: any) => row.id === pastActive.id)).toBeDefined();
+    expect(publicFeatured.body.data.id).toBe(active.id);
     expect(upcoming.body.data.length).toBeLessThanOrEqual(50);
     expect(past.body.data.length).toBeLessThanOrEqual(50);
     expect(announcementRows.body.data.length).toBeLessThanOrEqual(50);
@@ -178,11 +256,11 @@ describe("Public programs and announcements", () => {
     expect(activeRow).toBeDefined();
     exactKeys(activeRow, ["id", "title", "startTime", "location", "description", "guestMinister", "programType", "imageUrl", "status"]);
     expect(activeRow.status).toBe("Published");
-    expect(activeRow.programType).toBe("Physical");
+    expect(activeRow.programType).toBe("Prayer");
     const onlineRow = upcoming.body.data.find((row: any) => row.id === online.id);
     const hybridRow = upcoming.body.data.find((row: any) => row.id === hybrid.id);
-    expect(onlineRow.programType).toBe("Online");
-    expect(hybridRow.programType).toBe("Physical");
+    expect(onlineRow.programType).toBe("Outreach");
+    expect(hybridRow.programType).toBe("Special Program");
     console.log("PUBLIC_PROGRAM_TYPE_MODE_JSON=" + JSON.stringify({
       inPerson: activeRow,
       online: onlineRow,
@@ -194,16 +272,14 @@ describe("Public programs and announcements", () => {
     expect(upcoming.body.data.some((row: any) => row.id === draft.id)).toBe(false);
     expect(upcoming.body.data.some((row: any) => row.id === cancelled.id)).toBe(false);
     expect(past.body.data.find((row: any) => row.id === pastActive.id)).toBeDefined();
-    expect(past.body.data.find((row: any) => row.id === cancelled.id)).toBeDefined();
+    expect(past.body.data.find((row: any) => row.id === cancelled.id)).toBeUndefined();
 
     for (const row of [...upcoming.body.data, ...past.body.data]) {
       exactKeys(row, ["id", "title", "startTime", "location", "description", "guestMinister", "programType", "imageUrl", "status"]);
     }
 
     const cancelledDetail = await request(app).get(`/api/public/programs/${cancelled.id}`);
-    expect(cancelledDetail.status).toBe(200);
-    exactKeys(cancelledDetail.body.data, ["id", "title", "startTime", "location", "description", "guestMinister", "programType", "imageUrl", "status"]);
-    expect(cancelledDetail.body.data.status).toBe("Cancelled");
+    expect(cancelledDetail.status).toBe(404);
 
     const publicRow = announcementRows.body.data.find((row: any) => row.id === publicAnnouncement.id);
     const dueRow = announcementRows.body.data.find((row: any) => row.id === dueScheduled.id);

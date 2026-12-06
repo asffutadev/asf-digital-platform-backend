@@ -8,6 +8,21 @@ export function errorHandler(
   res: Response,
   _next: NextFunction
 ) {
+  if (
+    typeof err === "object" &&
+    err !== null &&
+    "type" in err &&
+    (err as { type?: string }).type === "entity.too.large"
+  ) {
+    return res.status(413).json({
+      success: false,
+      error: {
+        code: "PAYLOAD_TOO_LARGE",
+        message: "Request body is too large",
+        details: null,
+      },
+    });
+  }
   if (err instanceof AppError) {
     return res.status(err.statusCode).json({
       success: false,

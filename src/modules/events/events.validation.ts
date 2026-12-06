@@ -16,6 +16,8 @@ export const createEventSchema = z
     guestMinister: z.string().trim().max(255).optional(),
     programType: programTypeSchema,
     imageAssetId: z.string().uuid("Image asset ID must be a UUID").optional(),
+    isPublic: z.boolean().optional(),
+    isFeatured: z.boolean().optional(),
   })
   .strict();
 

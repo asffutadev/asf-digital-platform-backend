@@ -1,7 +1,16 @@
-import { pgTable, uuid, varchar, text, timestamp, index, check } from "drizzle-orm/pg-core";
+import { pgTable, uuid, varchar, text, timestamp, index, check, boolean, jsonb } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { users } from "./users.js";
 import { mediaAssets } from "./mediaAssets.js";
+
+export type EventAudience = {
+  memberOnly?: boolean;
+  executiveOnly?: boolean;
+  restricted?: boolean;
+  gender?: string[];
+  subgroups?: string[];
+  levels?: string[];
+};
 
 export const events = pgTable(
   "events",
@@ -20,6 +29,16 @@ export const events = pgTable(
     imageUrl: text("image_url"),
     imageAssetId: uuid("image_asset_id").references(() => mediaAssets.id, { onDelete: "set null" }),
     status: varchar("status", { length: 20 }).notNull().default("Draft"),
+    isPublic: boolean("is_public").notNull().default(false),
+    isFeatured: boolean("is_featured").notNull().default(false),
+    audience: jsonb("audience").$type<EventAudience>().notNull().default({
+      memberOnly: false,
+      executiveOnly: false,
+      restricted: false,
+      gender: [],
+      subgroups: [],
+      levels: [],
+    }),
     createdBy: uuid("created_by").references(() => users.id, { onDelete: "restrict" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),

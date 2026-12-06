@@ -58,8 +58,18 @@ export async function getHealth(req: Request, res: Response, next: NextFunction)
     let storageDetails = "Cloudinary reachable.";
     const storageStart = Date.now();
     try {
-      const res = await fetch(`https://res.cloudinary.com/${process.env.CLOUDINARY_CLOUD_NAME}/image/upload/`);
-      if (res.status >= 500) throw new Error("Cloudinary server error");
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 3000);
+      let healthResponse: globalThis.Response;
+      try {
+        healthResponse = await fetch(
+          `https://res.cloudinary.com/${process.env.CLOUDINARY_CLOUD_NAME}/image/upload/`,
+          { signal: controller.signal }
+        );
+      } finally {
+        clearTimeout(timeout);
+      }
+      if (healthResponse.status >= 500) throw new Error("Cloudinary server error");
     } catch (err) {
       storageStatus = "Error";
       storageDetails = "Could not reach Cloudinary.";

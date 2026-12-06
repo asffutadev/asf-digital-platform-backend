@@ -6,7 +6,7 @@ import { authRateLimiter } from "../../middleware/authRateLimiter.js";
 export const authRouter = Router();
 
 authRouter.post("/register", authRateLimiter, register);
-authRouter.post("/verify", verify);
+authRouter.post("/verify", authRateLimiter, verify);
 authRouter.get("/me", requireAuth, me);
 authRouter.post("/magic-link", authRateLimiter, requestLogin);
 authRouter.post("/logout", requireAuth, logout);

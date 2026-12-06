@@ -13,6 +13,10 @@ const programListSchema = listSchema.extend({
   when: z.enum(["upcoming", "past"]).default("upcoming"),
 });
 
+const eventListSchema = listSchema.extend({
+  filter: z.enum(["upcoming", "past", "all"]).default("upcoming"),
+});
+
 function cache(res: Response) {
   res.set("Cache-Control", "public, max-age=60");
 }
@@ -32,6 +36,24 @@ export async function getProgram(req: Request, res: Response, next: NextFunction
     cache(res);
     const row = await repo.findProgram(req.params.id as string);
     if (!row) throw AppError.notFound("Program not found", "PROGRAM_NOT_FOUND");
+    return sendSuccess(res, row);
+  } catch (error) { next(error); }
+}
+
+export async function listEvents(req: Request, res: Response, next: NextFunction) {
+  try {
+    const parsed = eventListSchema.safeParse(req.query);
+    if (!parsed.success) throw AppError.badRequest("Invalid public query", "VALIDATION_ERROR", parsed.error.flatten().fieldErrors);
+    cache(res);
+    const result = await repo.listPublicEvents(parsed.data.page, parsed.data.limit, parsed.data.filter);
+    return sendSuccess(res, { events: result.data }, "Programs retrieved", { total: result.total, page: parsed.data.page, limit: parsed.data.limit });
+  } catch (error) { next(error); }
+}
+
+export async function featuredEvent(req: Request, res: Response, next: NextFunction) {
+  try {
+    cache(res);
+    const row = await repo.getFeaturedPublicEvent();
     return sendSuccess(res, row);
   } catch (error) { next(error); }
 }

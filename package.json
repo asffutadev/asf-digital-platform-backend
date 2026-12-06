@@ -15,7 +15,8 @@
     "db:seed:aliases": "tsx src/db/seeds/outlineAliasesSeed.ts",
     "db:seed:bookaliases": "tsx src/db/seeds/bibleBookAliasesSeed.ts",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "test:load": "autocannon -d 30 -c 50 http://localhost:4000/health"
   },
   "keywords": [],
   "author": "",
@@ -52,6 +53,7 @@
     "@types/pg": "^8.23.1",
     "@types/supertest": "^7.2.1",
     "@types/web-push": "^3.6.4",
+    "autocannon": "^9.0.0",
     "drizzle-kit": "^0.31.10",
     "esbuild": "^0.28.2",
     "supertest": "^7.2.2",
