@@ -1,21 +1,25 @@
 import type { Request, Response, NextFunction } from "express";
 import multer from "multer";
 import { PDFParse } from "pdf-parse";
-import { createBibleStudySchema, updateBibleStudySchema, createSeriesSchema, bibleStudyListQuerySchema } from "./bibleStudy.validation.js";
+import { createHash } from "node:crypto";
+import { createBibleStudySchema, updateBibleStudySchema, createSeriesSchema, bibleStudyListQuerySchema, acceptImportSchema, rejectImportSchema, updateImportSchema, importListQuerySchema, seriesListQuerySchema as serviceSeriesListQuerySchema } from "./bibleStudy.validation.js";
 import * as service from "./bibleStudy.service.js";
 import { sendSuccess } from "../../utils/apiResponse.js";
 import { AppError } from "../../errors/appError.js";
-import { extractAllStudies, extractDocumentMetadata } from "../../utils/pdfOutlineExtractor.js";
-import * as aliasRepo from "./outlineAliases.repository.js";
-import * as bookAliasRepo from "./bibleBookAliases.repository.js";
+import { extractDocumentPreview } from "../../utils/pdfOutlineExtractor.js";
 import { hasOffice } from "../authorization/authorization.repository.js";
-import * as mediaService from "../media/media.service.js";
+import { mediaProvider } from "../media/providers/index.js";
+import { env } from "../../config/env.config.js";
+import * as bookAliasRepo from "./bibleBookAliases.repository.js";
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 10 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
     if (file.mimetype !== "application/pdf") {
       return cb(new Error("Only PDF files are accepted"));
+    }
+    if (!/\.pdf$/i.test(file.originalname)) {
+      return cb(new Error("The uploaded filename must end in .pdf"));
     }
     cb(null, true);
   },
@@ -73,35 +77,42 @@ export async function uploadOutline(req: Request, res: Response, next: NextFunct
     if (!req.file) {
       throw AppError.badRequest("No PDF file was uploaded", "NO_FILE");
     }
+    if (req.file.mimetype !== "application/pdf" || !/\.pdf$/i.test(req.file.originalname)) {
+      throw AppError.badRequest("The uploaded file must be a PDF with a .pdf filename", "MIME_EXTENSION_MISMATCH");
+    }
+    if (req.file.size === 0) {
+      throw AppError.badRequest("The uploaded PDF file is empty", "EMPTY_FILE");
+    }
 
     if (!req.file.buffer.subarray(0, 5).equals(Buffer.from("%PDF-"))) {
       throw AppError.badRequest("This file is not a valid PDF.", "INVALID_PDF");
     }
 
-    let extractedText: string;
-    let pageCount = 0;
     let pages: { pageNumber: number; text: string; empty: boolean }[] = [];
     try {
       const parser = new PDFParse({ data: req.file.buffer });
       try {
         const textResult = await parser.getText();
-        extractedText = textResult.text;
-        pageCount = textResult.total || textResult.pages.length;
         pages = textResult.pages.map((page, index) => ({
           pageNumber: index + 1,
           text: page.text || "",
           empty: !page.text?.trim(),
         }));
+        if ((textResult.total || pages.length) > 50) {
+          throw AppError.badRequest("The PDF exceeds the 50-page preview limit", "PAGE_LIMIT_EXCEEDED");
+        }
       } finally {
         await parser.destroy();
       }
     } catch (parseErr) {
+      if (parseErr instanceof AppError) throw parseErr;
       throw AppError.badRequest(
         "This file could not be read as a PDF. Make sure it's a real, uncorrupted PDF file.",
         "INVALID_PDF"
       );
     }
 
+    const extractedText = pages.map((page) => page.text).join("\n");
     if (extractedText.trim().length < 20) {
       throw AppError.badRequest(
         "This PDF does not contain enough extractable text. It may be scanned or empty.",
@@ -109,57 +120,168 @@ export async function uploadOutline(req: Request, res: Response, next: NextFunct
       );
     }
 
-    const emptyPages = pages.filter((page) => page.empty).map((page) => page.pageNumber);
-    if (emptyPages.length > 0) {
-      throw AppError.badRequest(
-        `Text could not be extracted from PDF page(s): ${emptyPages.join(", ")}.`,
-        "PARTIAL_PDF_TEXT"
-      );
-    }
-
-    const aliasMap = await aliasRepo.loadAliasMap();
-    const studies = await extractAllStudies(
-      extractedText,
+    const aliasMap = {
+      studyMarker: ["Study", "Lesson", "Bible Study"],
+      topic: ["Topic"],
+      theme: ["Theme"],
+      subTheme: ["Sub-Theme", "Sub Theme", "Sub-theme"],
+      textRef: ["Text", "Texts", "Scripture"],
+      memoryVerseRef: ["Memory Verse", "Memory Verse to Learn", "Verse to Memorize", "Verse to Learn"],
+      aim: ["Aim", "Aims", "Objective"],
+      introduction: ["Introduction"],
+      studyGuide: ["Study Guide", "Lesson Thought"],
+      discussionQuestions: ["Discussion Questions", "Questions"],
+      conclusion: ["Conclusion", "Summary"],
+      prayerPoints: ["Prayer Points", "Prayer"],
+      foodForThought: ["Food for Thought"],
+    };
+    const sha256 = createHash("sha256").update(req.file.buffer).digest("hex");
+    const preview = await extractDocumentPreview(
+      pages,
+      req.file.originalname,
+      req.file.mimetype,
+      req.file.size,
+      sha256,
       aliasMap,
       bookAliasRepo.resolveBookByAlias,
-      bookAliasRepo.resolveBooksByAlias
+      bookAliasRepo.resolveBooksByAlias,
+      req.query.includeRawText === "true"
     );
-    const outlineAsset = await mediaService.uploadAsset(req.file, req.user!.id, {
-      category: "Bible Study",
-      tags: ["bible-study", "outline"],
-      resourceType: "raw",
-      mimeType: "application/pdf",
-    });
-    const includeRawText = req.query.includeRawText === "true";
-    const metadata = extractDocumentMetadata(extractedText, pageCount);
-    const duplicateLessonNumbers = studies
-      .map((study) => study.lessonNumberGuess)
-      .filter((value, index, values) => value !== null && values.indexOf(value) !== index);
-    const warnings = [
-      ...metadata.warnings,
-      ...(duplicateLessonNumbers.length > 0
-        ? [`Duplicate study numbers detected: ${[...new Set(duplicateLessonNumbers)].join(", ")}.`]
-        : []),
-      ...(pageCount !== pages.length
-        ? ["The extracted page count did not match the PDF page report."]
-        : []),
-    ];
+
+    let outlineArchive: (typeof preview)["outlineArchive"];
+    if (
+      env.NODE_ENV !== "test" &&
+      env.CLOUDINARY_CLOUD_NAME &&
+      env.CLOUDINARY_API_KEY &&
+      env.CLOUDINARY_API_SECRET
+    ) {
+      try {
+        const stem = req.file.originalname
+          .replace(/\.pdf$/i, "")
+          .replace(/[^A-Za-z0-9._\\-]+/g, "-")
+          .replace(/^-+|-+$/g, "")
+          .slice(0, 80) || "bible-study";
+        const stored = await mediaProvider.upload({
+          buffer: req.file.buffer,
+          filename: req.file.originalname,
+          resourceType: "raw",
+          folder: env.CLOUDINARY_FOLDER,
+          publicId: `${sha256}-${stem}`,
+          checksumSha256: sha256,
+        });
+        outlineArchive = {
+          provider: "cloudinary",
+          publicId: stored.publicId,
+          secureUrl: stored.secureUrl,
+          resourceType: "raw",
+          format: stored.format,
+          sizeBytes: stored.bytes,
+          sha256,
+          originalFilename: req.file.originalname,
+        };
+        preview.persistence.cloudinarySave = true;
+      } catch (archiveError) {
+        preview.document.warnings.push("The original PDF could not be archived. The extraction preview is available, but acceptance is blocked until archiving succeeds.");
+      }
+    } else {
+      preview.document.warnings.push("Cloudinary is not configured; the original PDF was not archived.");
+    }
+    if (outlineArchive) preview.outlineArchive = outlineArchive;
+
+    const importResult = await service.createImport({
+      originalFilename: req.file.originalname,
+      mimeType: req.file.mimetype,
+      sizeBytes: req.file.size,
+      sha256,
+      pageCount: preview.document.pageCount,
+      extractedPayload: preview,
+      archiveProvider: outlineArchive?.provider,
+      archivePublicId: outlineArchive?.publicId,
+      archiveUrl: outlineArchive?.secureUrl,
+      archiveFormat: outlineArchive?.format,
+      archiveBytes: outlineArchive?.sizeBytes,
+    }, req.user!.id);
+    preview.importId = importResult.import.id;
 
     return sendSuccess(
       res,
-      {
-        document: {
-          ...metadata,
-          warnings,
-        },
-        pageCount,
-        pagesProcessed: pages.length,
-        studiesFound: studies.length,
-        studies,
-        outlineAsset,
-        ...(includeRawText ? { rawText: extractedText } : {}),
-      },
-      `Detected ${studies.length} ${studies.length === 1 ? "study" : "studies"} in this document. Review and correct each before saving.`
+      preview,
+      `Detected ${preview.studiesFound} ${preview.studiesFound === 1 ? "study" : "studies"}. A review draft was saved; no Bible Study series or lessons were created.`
+    );
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function listImports(req: Request, res: Response, next: NextFunction) {
+  try {
+    const parsed = importListQuerySchema.safeParse(req.query);
+    if (!parsed.success) {
+      throw AppError.badRequest("Invalid import query", "VALIDATION_ERROR", parsed.error.flatten().fieldErrors);
+    }
+    const result = await service.listImports(parsed.data.status, parsed.data.page, parsed.data.limit);
+    return sendSuccess(res, result.data, "Bible Study imports retrieved", {
+      total: result.total,
+      page: parsed.data.page,
+      limit: parsed.data.limit,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getImport(req: Request, res: Response, next: NextFunction) {
+  try {
+    return sendSuccess(res, await service.getImport(req.params.id as string));
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function updateImport(req: Request, res: Response, next: NextFunction) {
+  try {
+    const parsed = updateImportSchema.safeParse(req.body);
+    if (!parsed.success) {
+      throw AppError.badRequest("Invalid reviewed import", "VALIDATION_ERROR", parsed.error.flatten().fieldErrors);
+    }
+    return sendSuccess(
+      res,
+      await service.updateImport(req.params.id as string, parsed.data.reviewedPayload, req.user!.id),
+      "Import review saved"
+    );
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function rejectImport(req: Request, res: Response, next: NextFunction) {
+  try {
+    const parsed = rejectImportSchema.safeParse(req.body);
+    if (!parsed.success) {
+      throw AppError.badRequest("Invalid rejection", "VALIDATION_ERROR", parsed.error.flatten().fieldErrors);
+    }
+    return sendSuccess(
+      res,
+      await service.rejectImport(req.params.id as string, parsed.data.reason, req.user!.id),
+      "Import rejected"
+    );
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function acceptImport(req: Request, res: Response, next: NextFunction) {
+  try {
+    const parsed = acceptImportSchema.safeParse(req.body);
+    if (!parsed.success) {
+      throw AppError.badRequest("Invalid accepted import", "VALIDATION_ERROR", parsed.error.flatten().fieldErrors);
+    }
+    return sendSuccess(
+      res,
+      await service.acceptImport(req.params.id as string, req.user!.id, parsed.data),
+      "Import accepted",
+      undefined,
+      201
     );
   } catch (err) {
     next(err);
@@ -235,6 +357,49 @@ export async function getSeries(req: Request, res: Response, next: NextFunction)
     const canSeeUnpublished = await hasOffice(req.user!.id, "publicity-coordinator");
     const result = await service.getSeriesById(req.params.id as string, canSeeUnpublished);
     return sendSuccess(res, result);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function listSeries(req: Request, res: Response, next: NextFunction) {
+  try {
+    const parsed = serviceSeriesListQuerySchema.safeParse(req.query);
+    if (!parsed.success) {
+      throw AppError.badRequest("Invalid series query", "VALIDATION_ERROR", parsed.error.flatten().fieldErrors);
+    }
+    const canSeeUnpublished = await hasOffice(req.user!.id, "publicity-coordinator");
+    const result = await service.getSeriesList(canSeeUnpublished, parsed.data.page, parsed.data.limit);
+    return sendSuccess(res, result.data, "Bible Study series retrieved", {
+      total: result.total,
+      page: parsed.data.page,
+      limit: parsed.data.limit,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getOriginalPdf(req: Request, res: Response, next: NextFunction) {
+  try {
+    const canSeeUnpublished = await hasOffice(req.user!.id, "publicity-coordinator");
+    return sendSuccess(res, await service.getOriginalPdf(req.params.id as string, canSeeUnpublished));
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function archiveSeries(req: Request, res: Response, next: NextFunction) {
+  try {
+    return sendSuccess(res, await service.archiveSeries(req.params.id as string, req.user!.id), "Series archived");
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function restoreSeries(req: Request, res: Response, next: NextFunction) {
+  try {
+    return sendSuccess(res, await service.restoreSeries(req.params.id as string, req.user!.id), "Series restored");
   } catch (err) {
     next(err);
   }

@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { requireAuth } from "../../middleware/requireAuth.js";
 import { requireOffice } from "../../middleware/requireOffice.js";
-import { list, current, getById, create, update, publish, unpublish, archive, uploadOutline, uploadMiddleware, createSeries, getSeries } from "./bibleStudy.controller.js";
+import { list, current, getById, create, update, publish, unpublish, archive, uploadOutline, uploadMiddleware, createSeries, getSeries, listSeries, getOriginalPdf, listImports, getImport, updateImport, rejectImport, acceptImport, archiveSeries, restoreSeries } from "./bibleStudy.controller.js";
 import * as aliasRepo from "./outlineAliases.repository.js";
 import * as bookAliasRepo from "./bibleBookAliases.repository.js";
 import { sendSuccess } from "../../utils/apiResponse.js";
@@ -60,9 +60,19 @@ bibleStudyRouter.post("/book-aliases", requireAuth, requireOffice("publicity-coo
 
 bibleStudyRouter.post("/upload-outline", requireAuth, requireOffice("publicity-coordinator"), handleUpload, uploadOutline);
 
-bibleStudyRouter.post("/series", requireAuth, requireOffice("publicity-coordinator"), createSeries);
-bibleStudyRouter.get("/series/:id", requireAuth, getSeries);
+bibleStudyRouter.get("/imports", requireAuth, requireOffice("publicity-coordinator"), listImports);
+bibleStudyRouter.get("/imports/:id", requireAuth, requireOffice("publicity-coordinator"), getImport);
+bibleStudyRouter.put("/imports/:id", requireAuth, requireOffice("publicity-coordinator"), updateImport);
+bibleStudyRouter.post("/imports/:id/reject", requireAuth, requireOffice("publicity-coordinator"), rejectImport);
+bibleStudyRouter.post("/imports/:id/accept", requireAuth, requireOffice("publicity-coordinator"), acceptImport);
 
+bibleStudyRouter.post("/series", requireAuth, requireOffice("publicity-coordinator"), createSeries);
+bibleStudyRouter.get("/series", requireAuth, listSeries);
+bibleStudyRouter.get("/series/:id", requireAuth, getSeries);
+bibleStudyRouter.patch("/series/:id/archive", requireAuth, requireOffice("publicity-coordinator"), archiveSeries);
+bibleStudyRouter.patch("/series/:id/restore", requireAuth, requireOffice("publicity-coordinator"), restoreSeries);
+
+bibleStudyRouter.get("/:id/original-pdf", requireAuth, getOriginalPdf);
 bibleStudyRouter.get("/", requireAuth, list);
 bibleStudyRouter.get("/:id", requireAuth, getById);
 bibleStudyRouter.post("/", requireAuth, requireOffice("publicity-coordinator"), create);

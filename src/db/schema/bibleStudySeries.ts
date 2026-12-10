@@ -19,7 +19,7 @@ export const bibleStudySeries = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
-    check("chk_series_status", sql`${table.status} IN ('Draft', 'Active', 'Completed')`),
+    check("chk_series_status", sql`${table.status} IN ('Draft', 'Active', 'Completed', 'Archived')`),
     index("idx_series_start_date").on(table.startDate),
   ]
 );

@@ -24,7 +24,18 @@ export const cloudinaryMediaProvider: MediaProvider = {
 
     return new Promise((resolve, reject) => {
       const stream = client.uploader.upload_stream(
-        { folder: "asf/media", resource_type: input.resourceType },
+        {
+          folder: input.folder ?? "asf/media",
+          public_id: input.publicId,
+          resource_type: input.resourceType,
+          overwrite: false,
+          unique_filename: true,
+          use_filename: false,
+          context: {
+            original_filename: input.filename,
+            ...(input.checksumSha256 ? { sha256: input.checksumSha256 } : {}),
+          },
+        },
         (error, result) => {
           if (error || !result) {
             reject(AppError.internal("Media upload failed", "MEDIA_UPLOAD_FAILED"));
