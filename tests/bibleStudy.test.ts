@@ -4,11 +4,14 @@ import path from "path";
 import { app } from "../src/app.js";
 import { logResponse } from "./helpers/logResponse.js";
 import { registerWithOffice, removeOfficesOf } from "./helpers/officeUser.js";
+import { db } from "../src/db/index.js";
+import { inArray, or } from "drizzle-orm";
+import { auditLogs, bibleStudies, bibleStudyImports, bibleStudySeries, mediaAssets, users } from "../src/db/schema/index.js";
 
 vi.setConfig({ testTimeout: 300_000 });
 
 const SAMPLE_PDF = path.resolve("tests/fixtures/sample-bible-study.pdf");
-const officeUserIds: string[] = [];
+const testUserIds: string[] = [];
 interface ExtractedBibleStudy {
   extracted: {
     studyGuide: string[];
@@ -21,7 +24,19 @@ interface ExtractedBibleStudy {
   };
 }
 
-afterAll(async () => { await removeOfficesOf(officeUserIds); }, 120_000);
+afterAll(async () => {
+  if (testUserIds.length === 0) return;
+  await removeOfficesOf(testUserIds);
+  await db.delete(bibleStudies).where(inArray(bibleStudies.createdBy, testUserIds));
+  await db.delete(bibleStudyImports).where(or(
+    inArray(bibleStudyImports.createdBy, testUserIds),
+    inArray(bibleStudyImports.reviewedBy, testUserIds),
+  ));
+  await db.delete(bibleStudySeries).where(inArray(bibleStudySeries.createdBy, testUserIds));
+  await db.delete(mediaAssets).where(inArray(mediaAssets.createdBy, testUserIds));
+  await db.delete(auditLogs).where(inArray(auditLogs.actorId, testUserIds));
+  await db.delete(users).where(inArray(users.id, testUserIds));
+}, 120_000);
 
 describe("Bible Study", () => {
   let adminCookie: string; // the Publicity Coordinator
@@ -29,8 +44,9 @@ describe("Bible Study", () => {
 
   it("setup: a Publicity Coordinator + a plain member", async () => {
     const publicity = await registerWithOffice("bs-publicity", "publicity-coordinator");
+    testUserIds.push(publicity.id);
     const member = await registerWithOffice("bs-member");
-    officeUserIds.push(publicity.id);
+    testUserIds.push(member.id);
     adminCookie = publicity.cookie;
     memberCookie = member.cookie;
   });
@@ -146,6 +162,24 @@ describe("Bible Study", () => {
     expect(studies[2].extracted.scriptureReferences).toEqual(
       expect.arrayContaining([expect.objectContaining({ raw: "Xzq 9:3", recognized: false })]),
     );
+  });
+
+  it("Admin preview-uploads the complete 26-page manual without persistence", async () => {
+    const completePdf = path.resolve("tests/fixtures/truimphant believeer.pdf");
+    const res = await request(app)
+      .post("/api/bible-study/upload-outline")
+      .set("Cookie", adminCookie)
+      .attach("file", completePdf);
+    logResponse("Bible Study", "Admin -> preview complete 26-page manual", res.status, res.body);
+    expect(res.status).toBe(200);
+    expect(res.body.data.document.pageCount).toBe(26);
+    expect(res.body.data.document.foreword.pageRange).toEqual({ startPage: 1, endPage: 2 });
+    expect(res.body.data.document.preface.pageRange).toEqual({ startPage: 3, endPage: 4 });
+    expect(res.body.data.document.introductoryStudy.pageRange).toEqual({ startPage: 5, endPage: 6 });
+    expect(res.body.data.studiesFound).toBe(11);
+    expect(res.body.data.studies.map((study: any) => study.lessonNumberGuess)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+    expect(res.body.data.persistence).toEqual({ previewOnly: true, uploadToNeon: false, importRecordSaved: true, cloudinarySave: false });
+    expect(res.body.data.outlineAsset).toBeUndefined();
   });
 
   it("Uploading a non-PDF file is rejected", async () => {

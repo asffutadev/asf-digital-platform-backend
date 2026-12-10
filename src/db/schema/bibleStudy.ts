@@ -24,6 +24,8 @@ export const bibleStudies = pgTable(
     introduction: text("introduction").notNull(),
     studyGuide: jsonb("study_guide").notNull().default([]),
     discussionQuestions: jsonb("discussion_questions").notNull().default([]),
+    nestedStudyGuide: jsonb("nested_study_guide").notNull().default([]),
+    sourcePageRange: jsonb("source_page_range").$type<{ startPage: number; endPage: number } | null>(),
     conclusion: text("conclusion").notNull(),
     prayerPoints: jsonb("prayer_points").notNull().default([]),
     foodForThought: text("food_for_thought"),

@@ -2,6 +2,9 @@ export interface MediaUploadInput {
   buffer: Buffer;
   filename: string;
   resourceType: "image" | "video" | "raw";
+  folder?: string;
+  publicId?: string;
+  checksumSha256?: string;
 }
 
 export interface StoredMedia {

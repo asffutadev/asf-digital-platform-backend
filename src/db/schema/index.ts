@@ -8,6 +8,8 @@ export * from "./userAcademicHistory.js";
 export * from "./bible.js";
 export * from "./bibleStudy.js";
 export * from "./bibleStudySeries.js";
+export * from "./bibleStudyImports.js";
+export * from "./holyEucharist.js";
 export * from "./outlineAliases.js";
 export * from "./bibleBookAliases.js";
 export * from "./mediaAssets.js";

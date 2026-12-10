@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import { PDFParse } from "pdf-parse";
-import { extractAllStudies, extractDocumentMetadata } from "../src/utils/pdfOutlineExtractor.js";
+import { extractAllStudies, extractDocumentMetadata, extractDocumentPreview } from "../src/utils/pdfOutlineExtractor.js";
 
 const aliases = {
   studyMarker: ["Study"],
@@ -20,6 +20,47 @@ const aliases = {
 };
 
 describe("Bible Study outline extraction", () => {
+  it("extracts the complete 26-page Triumphant Believer manual with page provenance", async () => {
+    const pdfBuffer = await readFile("tests/fixtures/truimphant believeer.pdf");
+    const parser = new PDFParse({
+      data: pdfBuffer,
+    });
+    const textResult = await parser.getText();
+    await parser.destroy();
+
+    const pages = textResult.pages.map((page, index) => ({
+      pageNumber: index + 1,
+      text: page.text || "",
+      empty: !page.text?.trim(),
+    }));
+    const preview = await import("../src/utils/pdfOutlineExtractor.js").then(({ extractDocumentPreview }) =>
+      extractDocumentPreview(
+        pages,
+        "truimphant believeer.pdf",
+        "application/pdf",
+        pdfBuffer.length,
+        "35dc8a099f7ba6fb122e9b15d7bfdef04e3d5d2a935095502db65dbb32725ee7",
+        aliases,
+        async () => null,
+      ),
+    );
+
+    expect(textResult.total).toBe(26);
+    expect(preview.document.title).toBe("The Triumphant Believer");
+    expect(preview.document.academicSession).toBe("2026/2027");
+    expect(preview.document.pageCount).toBe(26);
+    expect(preview.document.foreword?.pageRange).toEqual({ startPage: 1, endPage: 2 });
+    expect(preview.document.preface?.pageRange).toEqual({ startPage: 3, endPage: 4 });
+    expect(preview.document.introductoryStudy?.pageRange).toEqual({ startPage: 5, endPage: 6 });
+    expect(preview.studiesFound).toBe(11);
+    expect(preview.studies.map((study) => study.lessonNumberGuess)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+    expect(preview.studies.map((study) => [study.startPage, study.endPage])).toEqual([
+      [7, 8], [9, 10], [11, 11], [12, 13], [14, 15], [16, 17],
+      [18, 19], [20, 21], [22, 23], [24, 24], [25, 26],
+    ]);
+    expect(preview.studies[10].extracted.title).toBe("VICTORY OVER THE WORLD");
+    expect(preview.persistence).toEqual({ previewOnly: true, uploadToNeon: false, importRecordSaved: true, cloudinarySave: false });
+  });
   it("extracts the supplied Triumphant Believer manual structure", async () => {
     const parser = new PDFParse({
       data: await readFile("tests/fixtures/The_Triumphant_Believer_Bible_Study_Outline.pdf"),
@@ -173,5 +214,73 @@ describe("Bible Study outline extraction", () => {
     expect(studies[4].extracted.prayerPoints).not.toContain("transformation.");
     expect(studies[3].extracted.scriptureReferences.some((ref) => ref.raw === "with 17:7-8" && ref.recognized)).toBe(true);
     expect(studies[2].extracted.scriptureReferences.some((ref) => ref.raw === "Xzq 9:3" && !ref.recognized)).toBe(true);
+  });
+
+  it("extracts structurally varied documents without fixed-template assumptions", async () => {
+    const shortDocument = [
+      "Church Growth Manual",
+      "Lesson A",
+      "Topic: Faithful Stewardship",
+      "Introduction",
+      "We serve faithfully.",
+      "Questions",
+      "1. What is stewardship?",
+      "  a. Why does it matter?",
+      "Custom Reflection",
+      "Share a practical example.",
+    ].join("\n");
+    const irregularDocument = [
+      "Weekend Fellowship Outline",
+      "Unit 3",
+      "Topic: Prayer",
+      "Introduction",
+      "Prayer shapes discipleship.",
+      "Unit 7",
+      "Topic: Service",
+      "Conclusion",
+      "Serve with humility.",
+    ].join("\n");
+
+    const shortStudies = await extractAllStudies(
+      shortDocument,
+      { ...aliases, discussionQuestions: ["Discussion Questions", "Questions"] },
+      async () => null,
+    );
+    const irregularStudies = await extractAllStudies(
+      irregularDocument,
+      { ...aliases, studyMarker: ["Unit"] },
+      async () => null,
+    );
+
+    expect(shortStudies).toHaveLength(1);
+    expect(shortStudies[0].extracted.topic).toBe("Faithful Stewardship");
+    expect(shortStudies[0].extracted.aim).toBeNull();
+    expect(shortStudies[0].extracted.discussionQuestions).toHaveLength(1);
+    expect(shortStudies[0].extracted.discussionQuestions[0]).toContain("What is stewardship?");
+    expect(shortStudies[0].extracted.discussionQuestions[0]).toContain("Custom Reflection");
+
+    expect(irregularStudies.map((study) => study.lessonNumberGuess)).toEqual([3, 7]);
+    expect(irregularStudies.map((study) => study.extracted.topic)).toEqual(["Prayer", "Service"]);
+  });
+
+  it("reports empty and scanned pages and preserves unknown sections", async () => {
+    const preview = await extractDocumentPreview(
+      [
+        { pageNumber: 1, text: "Scanned Study Manual", empty: false },
+        { pageNumber: 2, text: "", empty: true },
+      ],
+      "scanned.pdf",
+      "application/pdf",
+      1200,
+      "a".repeat(64),
+      aliases,
+      async () => null,
+    );
+
+    expect(preview.document.warnings.join(" ")).toContain("OCR fallback is not configured");
+    expect(preview.pages).toEqual([
+      { pageNumber: 1, empty: false },
+      { pageNumber: 2, empty: true },
+    ]);
   });
 });

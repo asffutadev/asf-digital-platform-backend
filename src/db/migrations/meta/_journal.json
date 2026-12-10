@@ -309,6 +309,27 @@
       "when": 1796308656994,
       "tag": "0043_event_audience_public_visibility",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1796920000000,
+      "tag": "0044_bible_study_import_lifecycle",
+      "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1797000000000,
+      "tag": "0045_bible_study_lesson_page_provenance",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1797000000001,
+      "tag": "0046_holy_eucharist_content_management",
+      "breakpoints": true
     }
   ]
 }

@@ -6,6 +6,9 @@ export interface ScriptureRefMatch {
   verseStart: number;
   verseEnd: number | null;
   recognized: boolean;
+  confidenceStatus: "high" | "medium" | "low" | "unrecognised";
+  confidence: number;
+  translationLabel: string | null;
 }
 
 export type ResolveBookIdFn = (normalizedToken: string) => Promise<{ bookId: string; bookName: string } | null>;
@@ -88,6 +91,15 @@ export async function scanForScriptureReferences(
 
   return pendingMatches.map(({ raw, normalized, chapter, verseStart, verseEnd }) => {
     const resolved = resolvedBooks.get(normalized) ?? null;
+    const translationMatch = raw.match(/\b(?:KJV|NKJV|NIV|NRSV|ESV|NASB|NLT|AMP|ASV|BSB)\b/i);
+    const hasOrdinal = /^([123]|I{1,3})\b/i.test(raw);
+    const confidenceStatus = !resolved
+      ? "unrecognised"
+      : hasOrdinal
+        ? "high"
+        : normalized.length <= 3
+          ? "medium"
+          : "high";
     return {
       raw,
       bookId: resolved?.bookId ?? null,
@@ -96,6 +108,9 @@ export async function scanForScriptureReferences(
       verseStart,
       verseEnd,
       recognized: resolved !== null,
+      confidenceStatus,
+      confidence: resolved ? (confidenceStatus === "high" ? 0.95 : 0.75) : 0,
+      translationLabel: translationMatch?.[0]?.toUpperCase() ?? null,
     };
   });
 }

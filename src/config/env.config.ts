@@ -21,6 +21,8 @@ const envSchema = z.object({
   CLOUDINARY_CLOUD_NAME: z.string().optional(),
   CLOUDINARY_API_KEY: z.string().optional(),
   CLOUDINARY_API_SECRET: z.string().optional(),
+  CLOUDINARY_FOLDER: z.string().trim().min(1).default("asf/bible-studies/pending"),
+  BIBLE_STUDY_IMPORT_RETENTION_DAYS: z.coerce.number().int().positive().default(7),
 
   COOKIE_SECRET: z.string().min(16, "COOKIE_SECRET must be at least 16 characters"),
   VAPID_PUBLIC_KEY: z.string().optional(),
