@@ -173,7 +173,7 @@ export async function acceptImportTx(
     theme?: string;
     startDate: string;
     academicSessionId?: string;
-    lessons: CreateSeriesInput["lessons"];
+    lessons: Array<CreateSeriesInput["lessons"][number] & { theme: string }>;
   },
   archive: {
     provider: string;
@@ -240,6 +240,7 @@ export async function acceptImportTx(
   const scheduledDates = generateWeeklySchedule(input.startDate, input.lessons.length);
   const lessons = input.lessons.map((lesson, index) => ({
     ...lesson,
+    theme: lesson.theme,
     title: lesson.title ?? lesson.topic,
     studyDate: scheduledDates[index],
     scheduledDate: scheduledDates[index],

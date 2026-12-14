@@ -76,8 +76,9 @@ export async function archiveStudy(id: string) {
 
 export async function createSeriesWithLessons(input: CreateSeriesInput, createdBy: string) {
   const sortedLessons = validateSeriesInput(input);
+  const lessonsWithTheme = requireLessonThemes(sortedLessons, input.theme);
 
-  const scheduledDates = generateWeeklySchedule(input.startDate, sortedLessons.length);
+  const scheduledDates = generateWeeklySchedule(input.startDate, lessonsWithTheme.length);
 
   return db.transaction(async (tx) => {
     const series = await repo.createSeriesTx(
@@ -86,7 +87,7 @@ export async function createSeriesWithLessons(input: CreateSeriesInput, createdB
       createdBy
     );
 
-    const lessonsWithSchedule = sortedLessons.map((lesson, index) => ({
+    const lessonsWithSchedule = lessonsWithTheme.map((lesson, index) => ({
       ...lesson,
       title: lesson.title ?? lesson.topic,
       scheduledDate: scheduledDates[index],
@@ -237,7 +238,7 @@ export async function acceptImport(
     throw AppError.conflict("This import is not available for acceptance", "IMPORT_NOT_ACCEPTABLE");
   }
   const sortedLessons = validateSeriesInput(input);
-  const lessonsWithProvenance = sortedLessons.map((lesson) => ({
+  const lessonsWithProvenance = requireLessonThemes(sortedLessons, input.theme).map((lesson) => ({
     ...lesson,
     sourcePageRange: lesson.sourcePageRange
       ?? findLessonPageRange(existing.reviewedPayload, lesson.lessonNumber)
@@ -265,6 +266,22 @@ export async function acceptImport(
     { ...input, lessons: lessonsWithProvenance },
     archive
   ));
+}
+
+function requireLessonThemes<T extends CreateSeriesInput["lessons"][number]>(
+  lessons: T[],
+  seriesTheme?: string
+): Array<T & { theme: string }> {
+  return lessons.map((lesson) => {
+    const theme = lesson.theme ?? seriesTheme;
+    if (!theme) {
+      throw AppError.badRequest(
+        "Provide a series theme or a theme for every lesson.",
+        "SERIES_THEME_REQUIRED"
+      );
+    }
+    return { ...lesson, theme };
+  });
 }
 
 export async function archiveSeries(id: string, actorId: string) {

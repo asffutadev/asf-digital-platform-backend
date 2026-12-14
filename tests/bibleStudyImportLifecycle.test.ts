@@ -57,7 +57,6 @@ describe("Bible Study import lifecycle", () => {
       lessonNumber,
       title: `Lesson ${lessonNumber}`,
       topic: `Topic ${lessonNumber}`,
-      theme: "Faith",
       textRef: "John 3:16",
       memoryVerseRef: "John 3:16",
       memoryVerseText: "For God so loved the world.",
@@ -226,6 +225,7 @@ describe("Bible Study import lifecycle", () => {
       sourcePageRange: { startPage: 7, endPage: 8 },
       nestedStudyGuide: acceptBody.lessons[0].nestedStudyGuide,
       prayerPoints: ["Pray for wisdom."],
+      theme: "Faith",
       publicationStatus: "draft",
     });
     expect(savedLessons[0].outlineAssetId).toBeTruthy();

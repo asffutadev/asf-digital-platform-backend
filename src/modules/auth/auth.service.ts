@@ -104,7 +104,7 @@ export async function registerUser(input: RegisterInput, ipAddress: string | nul
   const expiresAt = new Date(Date.now() + appConfig.auth.magicLinkTtlMinutes * 60 * 1000);
 
   const user = await authRepository.createUserWithRegistration(
-    { ...input, passwordHash } as any,
+    { ...input, passwordHash },
     activeSession.id,
     tokenHash,
     expiresAt,

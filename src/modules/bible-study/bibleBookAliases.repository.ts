@@ -1,7 +1,7 @@
 import { db } from "../../db/index.js";
 import { bibleBookAliases, bibleBooks } from "../../db/schema/index.js";
-import { eq, or, sql, inArray } from "drizzle-orm";
-
+import { eq, sql, inArray } from "drizzle-orm";
+import { bookIdByAlias } from "../../config/bibleBookAliases.config.js";
 
 
 export async function resolveBooksByAlias(
@@ -24,17 +24,33 @@ export async function resolveBooksByAlias(
   for (const row of [...aliasRows, ...nameRows]) {
     map.set(row.token, { bookId: row.bookId, bookName: row.bookName });
   }
+
+  const missingAliasIds = [...new Set(
+    normalizedTokens
+      .filter((token) => !map.has(token))
+      .map((token) => bookIdByAlias.get(token))
+      .filter((bookId): bookId is string => bookId !== undefined)
+  )];
+  if (missingAliasIds.length > 0) {
+    const fallbackRows = await db
+      .select({ bookId: bibleBooks.id, bookName: bibleBooks.name })
+      .from(bibleBooks)
+      .where(inArray(bibleBooks.id, missingAliasIds));
+    const fallbackById = new Map(fallbackRows.map((row) => [row.bookId, row]));
+    for (const token of normalizedTokens) {
+      if (map.has(token)) continue;
+      const bookId = bookIdByAlias.get(token);
+      const row = bookId ? fallbackById.get(bookId) : undefined;
+      if (row) map.set(token, { bookId: row.bookId, bookName: row.bookName });
+    }
+  }
+
   return map;
 }
 
 export async function resolveBookByAlias(normalizedToken: string): Promise<{ bookId: string; bookName: string } | null> {
-  const row = await db
-    .select({ bookId: bibleBooks.id, bookName: bibleBooks.name })
-    .from(bibleBooks)
-    .leftJoin(bibleBookAliases, eq(bibleBookAliases.bookId, bibleBooks.id))
-    .where(or(sql`lower(${bibleBooks.name}) = ${normalizedToken}`, eq(bibleBookAliases.alias, normalizedToken)))
-    .limit(1);
-  return row[0] ?? null;
+  const rows = await resolveBooksByAlias([normalizedToken]);
+  return rows.get(normalizedToken) ?? null;
 }
 
 export async function addBookAlias(bookId: string, alias: string) {

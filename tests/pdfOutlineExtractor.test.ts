@@ -52,13 +52,27 @@ describe("Bible Study outline extraction", () => {
     expect(preview.document.foreword?.pageRange).toEqual({ startPage: 1, endPage: 2 });
     expect(preview.document.preface?.pageRange).toEqual({ startPage: 3, endPage: 4 });
     expect(preview.document.introductoryStudy?.pageRange).toEqual({ startPage: 5, endPage: 6 });
-    expect(preview.studiesFound).toBe(11);
-    expect(preview.studies.map((study) => study.lessonNumberGuess)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+    expect(preview.studiesFound).toBe(12);
+    expect(preview.studies.map((study) => study.lessonNumberGuess)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
     expect(preview.studies.map((study) => [study.startPage, study.endPage])).toEqual([
-      [7, 8], [9, 10], [11, 11], [12, 13], [14, 15], [16, 17],
+      [5, 6], [7, 8], [9, 10], [11, 11], [12, 13], [14, 15], [16, 17],
       [18, 19], [20, 21], [22, 23], [24, 24], [25, 26],
     ]);
-    expect(preview.studies[10].extracted.title).toBe("VICTORY OVER THE WORLD");
+    expect(preview.studies[0].extracted.studyHeading).toBe("Introductory Study");
+    expect(preview.studies[11].extracted.title).toBe("VICTORY OVER THE WORLD");
+    expect(preview.studies[10].extracted.aims.length).toBeGreaterThan(0);
+    expect(preview.document.subThemes).toEqual([
+      "Position of Victory",
+      "Walking in Victory",
+      "Experiencing Victory",
+    ]);
+    expect(preview.studies.every((study) =>
+      !study.extracted.subTheme || preview.document.subThemes.includes(study.extracted.subTheme)
+    )).toBe(true);
+    expect(preview.studies.every((study) => study.extracted.theme === null)).toBe(true);
+    expect(preview.studies.every((study) => study.extracted.prayerPoints.length === 0)).toBe(true);
+    expect(preview.document.foreword?.scriptureReferences.length).toBeGreaterThan(0);
+    expect(preview.document.preface?.scriptureReferences.length).toBeGreaterThan(0);
     expect(preview.persistence).toEqual({ previewOnly: true, uploadToNeon: false, importRecordSaved: true, cloudinarySave: false });
   });
   it("extracts the supplied Triumphant Believer manual structure", async () => {

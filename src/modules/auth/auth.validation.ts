@@ -5,6 +5,8 @@ export const registerSchema = z.object({
   email: z.string().trim().toLowerCase().email("Invalid email address"),
   password: z.string().min(8, "Password must be at least 8 characters"),
   name: z.string().trim().min(2, "Name is too short").max(255),
+  firstName: z.string().trim().min(1).max(100).optional(),
+  lastName: z.string().trim().min(1).max(100).optional(),
   departmentId: z
     .string({ message: "Department is required" })
     .trim()
@@ -14,6 +16,14 @@ export const registerSchema = z.object({
   programDurationYears: z.union([z.literal(4), z.literal(5)]).default(4),
   phoneNumber: z.string().trim().max(50).optional(),
   subgroup: z.enum(canonicalSubgroups).optional(),
+}).superRefine((input, ctx) => {
+  if ((input.firstName === undefined) !== (input.lastName === undefined)) {
+    ctx.addIssue({
+      code: "custom",
+      message: "firstName and lastName must be provided together",
+      path: [input.firstName === undefined ? "firstName" : "lastName"],
+    });
+  }
 });
 
 export type RegisterInput = z.infer<typeof registerSchema>;

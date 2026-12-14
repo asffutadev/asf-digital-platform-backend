@@ -132,7 +132,7 @@ export async function uploadOutline(req: Request, res: Response, next: NextFunct
       studyGuide: ["Study Guide", "Lesson Thought"],
       discussionQuestions: ["Discussion Questions", "Questions"],
       conclusion: ["Conclusion", "Summary"],
-      prayerPoints: ["Prayer Points", "Prayer"],
+      prayerPoints: ["Prayer Points"],
       foodForThought: ["Food for Thought"],
     };
     const sha256 = createHash("sha256").update(req.file.buffer).digest("hex");

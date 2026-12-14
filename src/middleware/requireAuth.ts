@@ -52,6 +52,8 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
       id: user.id,
       email: user.email,
       name: user.name,
+      firstName: user.firstName,
+      lastName: user.lastName,
       department: user.department,
       departmentId: user.departmentId,
       gender: user.gender,

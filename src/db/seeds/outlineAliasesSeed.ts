@@ -37,7 +37,6 @@ const defaultAliases: { canonicalKey: string; alias: string }[] = [
   { canonicalKey: "conclusion", alias: "Summary" },
 
   { canonicalKey: "prayerPoints", alias: "Prayer Points" },
-  { canonicalKey: "prayerPoints", alias: "Prayer" },
 ];
 
 async function seedAliases() {
