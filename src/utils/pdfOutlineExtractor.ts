@@ -60,6 +60,31 @@ function stripPageArtifacts(text: string): string {
     .join("\n");
 }
 
+function headingKey(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+function isDocumentTheme(value: string, documentTitle: string): boolean {
+  const themeKey = headingKey(value);
+  const titleKey = headingKey(documentTitle);
+  const titleWithoutArticle = titleKey.replace(/^the\s+/, "");
+  return themeKey === titleKey
+    || themeKey === titleWithoutArticle
+    || themeKey.startsWith(`${titleKey} `)
+    || themeKey.startsWith(`${titleWithoutArticle} `);
+}
+
+function titleCaseHeading(value: string): string {
+  return value.toLowerCase()
+    .replace(/\b[a-z]/g, (letter) => letter.toUpperCase())
+    .replace(/\b(Of|In|The|And|For|To|A|An)\b/g, (word) => word.toLowerCase());
+}
+
+function canonicalizeHeading(value: string): string {
+  const cleaned = value.replace(/^\s*[-•]\s*/, "").replace(/\s+/g, " ").trim();
+  return cleaned === cleaned.toUpperCase() ? titleCaseHeading(cleaned) : cleaned;
+}
+
 export interface ExtractedStudy {
   lessonNumberGuess: number | null;
   extracted: ExtractedOutline;
@@ -81,6 +106,7 @@ export interface FrontMatterSection {
   type: "foreword" | "preface";
   title: string;
   text: string;
+  scriptureReferences: ScriptureRefMatch[];
   pageRange: PageProvenance;
   signatory: string | null;
   signatoryTitle: string | null;
@@ -91,6 +117,7 @@ export interface IntroductoryStudy {
   title: string;
   theme: string | null;
   textReferences: string[];
+  scriptureReferences: ScriptureRefMatch[];
   introduction: string | null;
   conclusion: string | null;
   memoryVerseRef: string | null;
@@ -154,6 +181,15 @@ function escapeRegex(str: string): string {
 function buildLabelPattern(aliases: string[]): RegExp {
   const alternation = [...aliases].sort((a, b) => b.length - a.length).map(escapeRegex).join("|");
   return new RegExp(`^\\s*(?:${alternation})s?\\s*:?\\s*`, "i");
+}
+
+function splitInlineAimLabel(line: string, aliases: string[]): string[] {
+  if (aliases.length === 0) return [line];
+  const alternation = [...aliases].sort((a, b) => b.length - a.length).map(escapeRegex).join("|");
+  const labelPattern = new RegExp(`\\b(?:${alternation})\\s*[:\\-]`, "i");
+  const match = labelPattern.exec(line);
+  if (!match || match.index === 0 || !/\d{1,3}:\d{1,3}/.test(line.slice(0, match.index))) return [line];
+  return [line.slice(0, match.index).trim(), line.slice(match.index).trim()];
 }
 
 function toBulletList(block: string): string[] {
@@ -221,7 +257,9 @@ export async function extractOutlineFromBlock(
     "studyGuide", "discussionQuestions", "conclusion", "prayerPoints", "foodForThought",
   ];
 
-  const lines = blockText.split(/\r?\n/);
+  const lines = blockText
+    .split(/\r?\n/)
+    .flatMap((line) => splitInlineAimLabel(line, aliasMap.aim ?? []));
   const markerPositions: { key: (typeof sectionKeys)[number]; lineIndex: number }[] = [];
 
   lines.forEach((line, index) => {
@@ -449,9 +487,13 @@ export function extractDocumentMetadata(rawText: string, pageCount: number): Ext
           `${first}${rest.toLowerCase()}`
         ) || null
     : null;
-  const subThemes = [...rawText.matchAll(/^\s*(SUB[\s-]*THEME|SUB-THEME)\s*[:\-]\s*(.+)$/gim)]
-    .map((match) => match[2].replace(/\s+/g, " ").trim())
-    .filter((value, index, values) => value && values.indexOf(value) === index);
+  const subThemesByKey = new Map<string, string>();
+  for (const match of rawText.matchAll(/^\s*(SUB[\s-]*THEME|SUB-THEME)\s*[:\-]\s*(.+)$/gim)) {
+    const value = canonicalizeHeading(match[2]);
+    const key = headingKey(value);
+    if (key && !subThemesByKey.has(key)) subThemesByKey.set(key, value);
+  }
+  const subThemes = [...subThemesByKey.values()];
   if (subThemes.length === 0) {
     const firstStudyIndex = rawText.search(/^\s*(?:STUDY|LESSON)\s+\d+/im);
     const frontMatter = firstStudyIndex >= 0 ? rawText.slice(0, firstStudyIndex) : rawText;
@@ -465,7 +507,12 @@ export function extractDocumentMetadata(rawText: string, pageCount: number): Ext
         /^[A-Z][A-Za-z]*(?:[ ':,-][A-Za-z][A-Za-z]*)*$/.test(line)
       )
       .filter((line) => !/^(?:THE\s+TRIUMPHANT|FOREWORD|PREFACE|TABLE\s+OF\s+CONTENTS|INTRODUCTORY\s+STUDY)\b/i.test(line));
-    subThemes.push(...[...new Set(discovered)].slice(0, 10));
+    for (const line of discovered) {
+      const value = canonicalizeHeading(line);
+      const key = headingKey(value);
+      if (key && !subThemesByKey.has(key)) subThemesByKey.set(key, value);
+    }
+    subThemes.splice(0, subThemes.length, ...[...subThemesByKey.values()].slice(0, 10));
   }
 
   if (!title) warnings.push("Document title was not detected.");
@@ -567,11 +614,18 @@ export async function extractDocumentPreview(
   const prefaceText = prefacePageIndex >= 0
     ? cleanBlockText(pages.slice(prefacePageIndex, Math.min(prefacePageIndex + 3, pages.length)).map((page) => page.text).join("\n"))
     : "";
+  const forewordReferences = forewordText
+    ? await scanForScriptureReferences(forewordText, resolveBookId, resolveBooksByAlias)
+    : [];
+  const prefaceReferences = prefaceText
+    ? await scanForScriptureReferences(prefaceText, resolveBookId, resolveBooksByAlias)
+    : [];
   const foreword: FrontMatterSection | null = /^\s*FOREWORD\b/im.test(forewordText)
     ? {
         type: "foreword",
         title: "Foreword",
         text: forewordText.replace(/^FOREWORD\s*/i, "").trim(),
+        scriptureReferences: forewordReferences,
         pageRange: {
           startPage: pages[forewordPageIndex]?.pageNumber ?? 1,
           endPage: prefacePageIndex >= 0
@@ -587,6 +641,7 @@ export async function extractDocumentPreview(
         type: "preface",
         title: "Preface",
         text: prefaceText.replace(/^PREFACE\s*/i, "").trim(),
+        scriptureReferences: prefaceReferences,
         pageRange: {
           startPage: pages[prefacePageIndex]?.pageNumber ?? 1,
           endPage: pages[prefacePageIndex].pageNumber + 1 <= pages.length
@@ -607,7 +662,7 @@ export async function extractDocumentPreview(
     : [];
   const introText = cleanBlockText(introPages.map((page) => page.text).join("\n"));
   const introductoryStudy: IntroductoryStudy | null = introText
-    ? (() => {
+    ? await (async () => {
         const textBlock = extractLabelBlock(introText, ["Texts", "Text", "Scripture"]);
         const introWarnings: string[] = [];
         if (!textBlock) introWarnings.push("Introductory study Bible references were not detected.");
@@ -622,6 +677,7 @@ export async function extractDocumentPreview(
             || "Introduction",
           theme: extractLabelBlock(introText, ["Theme"])?.replace(/\s+/g, " ").trim() ?? null,
           textReferences: textBlock ? textBlock.split(/\s*;\s*/).map((value) => value.trim()).filter(Boolean) : [],
+          scriptureReferences: await scanForScriptureReferences(introText, resolveBookId, resolveBooksByAlias),
           introduction: extractLabelBlock(introText, ["Introduction"]),
           conclusion: extractLabelBlock(introText, ["Conclusion"]),
           memoryVerseRef: null,
@@ -656,7 +712,6 @@ export async function extractDocumentPreview(
   const sectionOrder: DocumentPreview["sectionOrder"] = [];
   if (foreword) sectionOrder.push({ sectionType: "foreword", id: "foreword" });
   if (preface) sectionOrder.push({ sectionType: "preface", id: "preface" });
-  if (introductoryStudy) sectionOrder.push({ sectionType: "introductory-study", id: "introductory-study" });
 
   for (let index = 0; index < boundaries.length; index++) {
     const boundary = boundaries[index];
@@ -668,8 +723,16 @@ export async function extractDocumentPreview(
     extracted.lessonNumber = boundary.number;
     extracted.nestedStudyGuide = parseNestedList(extractLabelBlock(blockText, ["Study Guide", "Discussion Questions", "Questions"]) ?? "");
     if (extracted.topic) extracted.topic = extracted.topic.replace(/^\s*[-•]\s*/, "").trim();
-    if (extracted.theme) extracted.theme = extracted.theme.replace(/^\s*[-•]\s*/, "").trim();
-    if (extracted.subTheme) extracted.subTheme = extracted.subTheme.replace(/^\s*[-•]\s*/, "").trim();
+    if (extracted.theme) {
+      extracted.theme = extracted.theme.replace(/^\s*[-•]\s*/, "").trim();
+      if (metadata.title && isDocumentTheme(extracted.theme, metadata.title)) extracted.theme = null;
+      else extracted.theme = canonicalizeHeading(extracted.theme);
+    }
+    if (extracted.subTheme) {
+      const subTheme = extracted.subTheme.replace(/^\s*[-•]\s*/, "").trim();
+      extracted.subTheme = metadata.subThemes.find((candidate) => headingKey(candidate) === headingKey(subTheme))
+        ?? canonicalizeHeading(subTheme);
+    }
     if (extracted.textRef) extracted.textRef = extracted.textRef.replace(/^\s*[-•]\s*/, "").trim();
     if (!extracted.topic) {
       const topicLine = blockText.split(/\r?\n/).find((line) => /^\s*TOPIC\s*[:\-]/i.test(line));
@@ -689,33 +752,74 @@ export async function extractDocumentPreview(
       startPage,
       endPage,
     });
-    sectionOrder.push({ sectionType: "study", id: `study-${boundary.number}` });
   }
 
-  if (true) {
-    const fallbackStudies = await extractAllStudies(rawText, aliasMap, resolveBookId, resolveBooksByAlias);
-    if (fallbackStudies.length > studies.length) {
-      studies.splice(0, studies.length);
-      for (let orderIndex = sectionOrder.length - 1; orderIndex >= 0; orderIndex--) {
-        if (sectionOrder[orderIndex].sectionType === "study") sectionOrder.splice(orderIndex, 1);
+  const fallbackStudies = await extractAllStudies(rawText, aliasMap, resolveBookId, resolveBooksByAlias);
+  if (fallbackStudies.length > studies.length) {
+    studies.splice(0, studies.length);
+    fallbackStudies.forEach((study, index) => {
+      const title = study.extracted.title ?? study.extracted.topic ?? `Study ${index + 1}`;
+      const matchingPage = pages.findIndex((page) => page.text.includes(title));
+      const startPage = matchingPage >= 0 ? pages[matchingPage].pageNumber : index + 1;
+      const endPage = matchingPage >= 0
+        ? (pages[matchingPage + 1]?.text.includes(title) === false ? pages[matchingPage].pageNumber : pages[matchingPage + 1].pageNumber)
+        : startPage;
+      study.extracted.nestedStudyGuide = parseNestedList(study.rawBlockText);
+      if (study.extracted.theme && metadata.title && isDocumentTheme(study.extracted.theme, metadata.title)) {
+        study.extracted.theme = null;
       }
-      fallbackStudies.forEach((study, index) => {
-        const title = study.extracted.title ?? study.extracted.topic ?? `Study ${index + 1}`;
-        const matchingPage = pages.findIndex((page) => page.text.includes(title ?? "") );
-        const startPage = matchingPage >= 0 ? pages[matchingPage].pageNumber : index + 1;
-        const endPage = matchingPage >= 0
-          ? (pages[matchingPage + 1]?.text.includes(title ?? "") === false ? pages[matchingPage].pageNumber : pages[matchingPage + 1].pageNumber)
-          : startPage;
-        study.extracted.nestedStudyGuide = parseNestedList(study.rawBlockText);
-        studies.push({ ...study, startPage, endPage });
-        sectionOrder.push({ sectionType: "study", id: `study-${study.lessonNumberGuess ?? index + 1}` });
-      });
+      if (study.extracted.subTheme) {
+        study.extracted.subTheme = metadata.subThemes.find(
+          (candidate) => headingKey(candidate) === headingKey(study.extracted.subTheme!)
+        ) ?? canonicalizeHeading(study.extracted.subTheme);
+      }
+      studies.push({ ...study, startPage, endPage });
+    });
+  }
+
+  if (introductoryStudy) {
+    const introOutline = await extractOutlineFromBlock(introText, aliasMap, resolveBookId, resolveBooksByAlias);
+    introOutline.lessonNumber = 1;
+    introOutline.title = introductoryStudy.title;
+    introOutline.studyHeading = "Introductory Study";
+    introOutline.topic = introductoryStudy.title;
+    introOutline.theme = introductoryStudy.theme
+      && (!metadata.title || !isDocumentTheme(introductoryStudy.theme, metadata.title))
+      ? canonicalizeHeading(introductoryStudy.theme)
+      : null;
+    introOutline.textRef = introductoryStudy.textReferences.join("; ") || introOutline.textRef;
+    introOutline.textScriptures = introductoryStudy.textReferences.length > 0
+      ? introductoryStudy.textReferences
+      : introOutline.textScriptures;
+    introOutline.scriptureReferences = introductoryStudy.scriptureReferences;
+    introOutline.introduction = introductoryStudy.introduction ?? introOutline.introduction;
+    introOutline.conclusion = introductoryStudy.conclusion ?? introOutline.conclusion;
+    introOutline.memoryVerseRef = introductoryStudy.memoryVerseRef ?? introOutline.memoryVerseRef;
+    introOutline.memoryVerseText = introductoryStudy.memoryVerseText ?? introOutline.memoryVerseText;
+
+    studies.forEach((study, index) => {
+      const lessonNumber = (study.lessonNumberGuess ?? study.extracted.lessonNumber ?? index + 1) + 1;
+      study.lessonNumberGuess = lessonNumber;
+      study.extracted.lessonNumber = lessonNumber;
+    });
+    studies.unshift({
+      lessonNumberGuess: 1,
+      extracted: introOutline,
+      rawBlockText: introText,
+      ...introductoryStudy.pageRange,
+    });
+    sectionOrder.push({ sectionType: "study", id: "study-1" });
+  }
+
+  for (const study of studies) {
+    if (study.lessonNumberGuess !== 1 || !introductoryStudy) {
+      sectionOrder.push({ sectionType: "study", id: `study-${study.lessonNumberGuess ?? study.extracted.lessonNumber ?? 1}` });
     }
   }
 
   const duplicateNumbers = studies.map((study) => study.lessonNumberGuess).filter((value, index, values) => value !== null && values.indexOf(value) !== index);
   if (duplicateNumbers.length > 0) warnings.push(`Duplicate study numbers detected: ${[...new Set(duplicateNumbers)].join(", ")}.`);
-  if (studies.length === 0) warnings.push("No regular study boundaries were detected; human review is required.");
+  if (studies.length === 0) warnings.push("No study boundaries were detected; human review is required.");
 
   const signatories: DocumentPreview["document"]["signatories"] = [];
   if (foreword?.signatory) signatories.push({ name: foreword.signatory, title: foreword.signatoryTitle });

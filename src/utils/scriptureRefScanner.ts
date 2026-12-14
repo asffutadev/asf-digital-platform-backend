@@ -1,3 +1,5 @@
+import { bookIdByAlias } from "../config/bibleBookAliases.config.js";
+
 export interface ScriptureRefMatch {
   raw: string;
   bookId: string | null;
@@ -28,7 +30,7 @@ function normalizeBookToken(ordinal: string | undefined, word: string): string {
 }
 
 // Matches things like: "Matt 5:3", "1 Tim 2:1-4", "I Ki 17:1", "Jn 3:16", "Rev. 22:21"
-const REFERENCE_PATTERN = /\b([123]|I{1,3})?\.?\s*([A-Za-z]{2,15})\.?\s+(\d{1,3}):(\d{1,3})(?:-(\d{1,3}))?/g;
+const REFERENCE_PATTERN = /\b(?:([123]|I{1,3})\.?\s+|([123])(?=[A-Za-z]))?([A-Za-z]{2,15})\.?\s+(\d{1,3}):(\d{1,3})(?:\s*[-–—]\s*(\d{1,3}))?/g;
 
 export async function scanForScriptureReferences(
   text: string,
@@ -47,20 +49,29 @@ export async function scanForScriptureReferences(
 
   REFERENCE_PATTERN.lastIndex = 0;
   while ((match = REFERENCE_PATTERN.exec(text)) !== null) {
-    const [raw, ordinal, word, chapterStr, verseStr, verseEndStr] = match;
+    const [raw, spacedOrdinal, compactOrdinal, word, chapterStr, verseStr, verseEndStr] = match;
+    const ordinal = spacedOrdinal ?? compactOrdinal;
     if (word.toLowerCase() === "with" && !ordinal) continue;
-    const normalized = normalizeBookToken(ordinal, word);
+    let normalized = normalizeBookToken(ordinal, word);
+    let referenceRaw = raw.trim().replace(/\s+/g, " ");
+    let referenceIndex = match.index;
+    if (ordinal && !bookIdByAlias.has(normalized)) {
+      const ordinalPrefix = raw.match(/^([123]|I{1,3})\.?\s+/i)?.[0] ?? "";
+      normalized = word.toLowerCase();
+      referenceRaw = referenceRaw.slice(ordinalPrefix.length);
+      referenceIndex += ordinalPrefix.length;
+    }
     pendingMatches.push({
-      raw: raw.trim(),
+      raw: referenceRaw,
       normalized,
       chapter: parseInt(chapterStr, 10),
       verseStart: parseInt(verseStr, 10),
       verseEnd: verseEndStr ? parseInt(verseEndStr, 10) : null,
-      index: match.index,
+      index: referenceIndex,
     });
   }
 
-  const relativePattern = /\bwith\s+(\d{1,3}):(\d{1,3})(?:-(\d{1,3}))?/gi;
+  const relativePattern = /\bwith\s+(\d{1,3}):(\d{1,3})(?:\s*[-–—]\s*(\d{1,3}))?/gi;
   let relative: RegExpExecArray | null;
   while ((relative = relativePattern.exec(text)) !== null) {
     const previous = pendingMatches
@@ -92,7 +103,7 @@ export async function scanForScriptureReferences(
   return pendingMatches.map(({ raw, normalized, chapter, verseStart, verseEnd }) => {
     const resolved = resolvedBooks.get(normalized) ?? null;
     const translationMatch = raw.match(/\b(?:KJV|NKJV|NIV|NRSV|ESV|NASB|NLT|AMP|ASV|BSB)\b/i);
-    const hasOrdinal = /^([123]|I{1,3})\b/i.test(raw);
+    const hasOrdinal = /^([123]|I{1,3})(?:\s+|(?=[A-Za-z]))/i.test(raw);
     const confidenceStatus = !resolved
       ? "unrecognised"
       : hasOrdinal

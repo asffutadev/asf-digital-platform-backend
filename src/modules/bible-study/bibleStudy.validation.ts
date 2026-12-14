@@ -65,7 +65,7 @@ const seriesLessonSchema = z.object({
   lessonNumber: z.number().int().positive(),
   title: z.string().trim().min(2).max(255).optional(),
   topic: z.string().trim().min(2).max(255),
-  theme: z.string().trim().min(2).max(255),
+  theme: z.string().trim().min(2).max(255).optional(),
   textRef: z.string().trim().min(2).max(255),
   textContent: z.string().trim().optional(),
   memoryVerseRef: z.string().trim().min(2).max(100),
@@ -95,13 +95,29 @@ const seriesLessonSchema = z.object({
   sourcePageRange: pageProvenanceSchema.nullable().optional(),
 });
 
+function requireSeriesTheme(
+  input: { theme?: string; lessons: Array<{ theme?: string }> },
+  context: z.RefinementCtx
+) {
+  if (input.theme) return;
+  input.lessons.forEach((lesson, index) => {
+    if (!lesson.theme) {
+      context.addIssue({
+        code: "custom",
+        path: ["lessons", index, "theme"],
+        message: "Provide a series theme or a theme for every lesson.",
+      });
+    }
+  });
+}
+
 export const createSeriesSchema = z.object({
   title: z.string().trim().min(2).max(255),
   theme: z.string().trim().min(2).max(255).optional(),
   startDate: z.string().date(),
   academicSessionId: z.string().trim().min(1).optional(),
   lessons: z.array(seriesLessonSchema).min(1, "A series must include at least one lesson"),
-});
+}).superRefine(requireSeriesTheme);
 
 export type CreateSeriesInput = z.infer<typeof createSeriesSchema>;
 
@@ -119,7 +135,7 @@ export const acceptImportSchema = z.object({
   startDate: z.string().date(),
   academicSessionId: z.string().trim().min(1).optional(),
   lessons: z.array(seriesLessonSchema).min(1),
-}).strict();
+}).strict().superRefine(requireSeriesTheme);
 
 export const importListQuerySchema = z.object({
   status: z.enum(["processing", "pending_review", "accepted", "rejected", "expired"]).optional(),

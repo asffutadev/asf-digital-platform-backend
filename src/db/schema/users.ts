@@ -7,6 +7,8 @@ export const users = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     email: varchar("email", { length: 255 }).notNull(),
     name: varchar("name", { length: 255 }).notNull(),
+    firstName: varchar("first_name", { length: 100 }),
+    lastName: varchar("last_name", { length: 100 }),
     department: varchar("department", { length: 255 }),
     academicLevel: varchar("academic_level", { length: 50 }).notNull(),
     programDurationYears: smallint("program_duration_years").notNull().default(4),

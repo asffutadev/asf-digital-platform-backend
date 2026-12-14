@@ -330,6 +330,13 @@
       "when": 1797000000001,
       "tag": "0046_holy_eucharist_content_management",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1797000000002,
+      "tag": "0047_structured_member_names",
+      "breakpoints": true
     }
   ]
 }

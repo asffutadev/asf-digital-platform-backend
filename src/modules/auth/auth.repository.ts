@@ -18,7 +18,7 @@ export async function getActiveAcademicSession() {
 }
 
 export async function createUserWithRegistration(
-  input: RegisterInput,
+  input: RegisterInput & { passwordHash: string },
   activeSessionId: string,
   tokenHash: string,
   tokenExpiresAt: Date,
@@ -30,6 +30,8 @@ export async function createUserWithRegistration(
       .values({
         email: input.email,
         name: input.name,
+        firstName: input.firstName,
+        lastName: input.lastName,
         departmentId: input.departmentId,
         gender: input.gender,
         academicLevel: input.academicLevel,
@@ -38,7 +40,7 @@ export async function createUserWithRegistration(
         subgroup: input.subgroup,
         accountStatus: "Active",
         membershipStatus: input.academicLevel === "Alumni" ? "Alumni" : "Active Student",
-        passwordHash: (input as any).passwordHash,
+        passwordHash: input.passwordHash,
       })
       .returning();
 

@@ -22,6 +22,8 @@ describe("Auth", () => {
       email: testEmail,
       password: testPassword,
       name: "Vitest User",
+      firstName: "Temiloluwa",
+      lastName: "Afolabi",
       departmentId,
       gender: "Male",
       academicLevel: "100 Level",
@@ -31,6 +33,17 @@ describe("Auth", () => {
     expect(res.body.data.roles).toContain("Member");
     expect(res.body.data.departmentId).toBe(departmentId);
     expect(res.body.data.gender).toBe("Male");
+    expect(res.body.data.firstName).toBe("Temiloluwa");
+    expect(res.body.data.lastName).toBe("Afolabi");
+    const verificationUrl: string | undefined = res.body.data.devMagicLinkUrl;
+    expect(verificationUrl).toBeDefined();
+    const token = new URL(verificationUrl!).searchParams.get("token");
+    expect(token).toBeTruthy();
+    const verified = await request(app).post("/api/auth/verify").send({ token });
+    expect(verified.status).toBe(200);
+    expect(verified.body.data.firstName).toBe("Temiloluwa");
+    expect(verified.body.data.lastName).toBe("Afolabi");
+    expect(verified.body.data.gender).toBe("Male");
     const rawCookie = res.headers["set-cookie"]?.[0];
     expect(rawCookie).toBeDefined();
     sessionCookie = rawCookie!.split(";")[0];
@@ -57,6 +70,8 @@ describe("Auth", () => {
       academicLevel: "100 Level",
     });
     expect(validPassword.status).toBe(201);
+    expect(validPassword.body.data.firstName).toBeNull();
+    expect(validPassword.body.data.lastName).toBeNull();
   });
 
   it("POST /api/auth/register (missing gender rejected)", async () => {
@@ -106,6 +121,8 @@ describe("Auth", () => {
     expect(res.body.data.email).toBe(testEmail);
     expect(res.body.data.departmentId).toBe(departmentId);
     expect(res.body.data.gender).toBe("Male");
+    expect(res.body.data.firstName).toBe("Temiloluwa");
+    expect(res.body.data.lastName).toBe("Afolabi");
   });
 
     it("GET /api/auth/me includes resolved executiveOffices/dashboards/capabilities", async () => {
@@ -127,6 +144,8 @@ describe("Auth", () => {
     expect(res.status).toBe(200);
     expect(res.body.data.departmentId).toBe(departmentId);
     expect(res.body.data.gender).toBe("Male");
+    expect(res.body.data.firstName).toBe("Temiloluwa");
+    expect(res.body.data.lastName).toBe("Afolabi");
   });
 
   it("POST /api/auth/login (wrong password rejected)", async () => {

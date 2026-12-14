@@ -176,8 +176,8 @@ describe("Bible Study", () => {
     expect(res.body.data.document.foreword.pageRange).toEqual({ startPage: 1, endPage: 2 });
     expect(res.body.data.document.preface.pageRange).toEqual({ startPage: 3, endPage: 4 });
     expect(res.body.data.document.introductoryStudy.pageRange).toEqual({ startPage: 5, endPage: 6 });
-    expect(res.body.data.studiesFound).toBe(11);
-    expect(res.body.data.studies.map((study: any) => study.lessonNumberGuess)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+    expect(res.body.data.studiesFound).toBe(12);
+    expect(res.body.data.studies.map((study: any) => study.lessonNumberGuess)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
     expect(res.body.data.persistence).toEqual({ previewOnly: true, uploadToNeon: false, importRecordSaved: true, cloudinarySave: false });
     expect(res.body.data.outlineAsset).toBeUndefined();
   });
