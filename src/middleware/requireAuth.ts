@@ -4,6 +4,7 @@ import { appConfig } from "../config/app.config.js";
 import { hashToken } from "../utils/token.js";
 import * as authRepository from "../modules/auth/auth.repository.js";
 import { db } from "../db/index.js";
+import { splitMemberName } from "../utils/memberName.js";
 
 // While a temporary password is pending, these are the only routes a session may use.
 const ALLOWED_WHILE_PASSWORD_CHANGE_PENDING = new Set([
@@ -52,8 +53,7 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
       id: user.id,
       email: user.email,
       name: user.name,
-      firstName: user.firstName,
-      lastName: user.lastName,
+      ...splitMemberName(user.name),
       department: user.department,
       departmentId: user.departmentId,
       gender: user.gender,

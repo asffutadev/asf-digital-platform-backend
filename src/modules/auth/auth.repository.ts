@@ -30,8 +30,6 @@ export async function createUserWithRegistration(
       .values({
         email: input.email,
         name: input.name,
-        firstName: input.firstName,
-        lastName: input.lastName,
         departmentId: input.departmentId,
         gender: input.gender,
         academicLevel: input.academicLevel,

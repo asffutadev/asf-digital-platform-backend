@@ -3,11 +3,12 @@ import { updateProfileSchema } from "./users.validation.js";
 import * as usersRepository from "./users.repository.js";
 import { sendSuccess } from "../../utils/apiResponse.js";
 import { AppError } from "../../errors/appError.js";
+import { splitMemberName } from "../../utils/memberName.js";
 
 export async function getMyProfile(req: Request, res: Response, next: NextFunction) {
   try {
     const profile = await usersRepository.getProfile(req.user!.id);
-    return sendSuccess(res, profile);
+    return sendSuccess(res, profile ? { ...profile, ...splitMemberName(profile.name) } : profile);
   } catch (err) {
     next(err);
   }
@@ -21,7 +22,11 @@ export async function updateMyProfile(req: Request, res: Response, next: NextFun
     }
 
     const updated = await usersRepository.updateProfile(req.user!.id, parsed.data);
-    return sendSuccess(res, updated, "Profile updated successfully");
+    return sendSuccess(
+      res,
+      updated ? { ...updated, ...splitMemberName(updated.name) } : updated,
+      "Profile updated successfully"
+    );
   } catch (err) {
     next(err);
   }

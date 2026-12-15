@@ -21,7 +21,7 @@ describe("Auth", () => {
     const res = await request(app).post("/api/auth/register").send({
       email: testEmail,
       password: testPassword,
-      name: "Vitest User",
+      name: "Temiloluwa Afolabi",
       firstName: "Temiloluwa",
       lastName: "Afolabi",
       departmentId,
@@ -70,8 +70,8 @@ describe("Auth", () => {
       academicLevel: "100 Level",
     });
     expect(validPassword.status).toBe(201);
-    expect(validPassword.body.data.firstName).toBeNull();
-    expect(validPassword.body.data.lastName).toBeNull();
+    expect(validPassword.body.data.firstName).toBe("Valid");
+    expect(validPassword.body.data.lastName).toBe("Password");
   });
 
   it("POST /api/auth/register (missing gender rejected)", async () => {
