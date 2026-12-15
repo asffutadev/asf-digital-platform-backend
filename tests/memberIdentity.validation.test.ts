@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { registerSchema } from "../src/modules/auth/auth.validation.js";
 import { updateProfileSchema } from "../src/modules/users/users.validation.js";
+import { splitMemberName } from "../src/utils/memberName.js";
 
 const validRegistration = {
   email: "member@example.com",
@@ -16,28 +17,31 @@ describe("member identity validation", () => {
     expect(registerSchema.safeParse(validRegistration).success).toBe(true);
   });
 
-  it("requires structured first and last names together when either is supplied", () => {
-    const result = registerSchema.safeParse({ ...validRegistration, firstName: "Temiloluwa" });
-    expect(result.success).toBe(false);
-    if (!result.success) {
-      expect(result.error.flatten().fieldErrors.lastName).toContain("firstName and lastName must be provided together");
-    }
-  });
-
-  it("does not infer structured names from the legacy full-name field", () => {
-    const result = registerSchema.safeParse({ ...validRegistration, name: "AFOLABI Temiloluwa" });
+  it("accepts a full name and ignores legacy structured registration fields", () => {
+    const result = registerSchema.safeParse({
+      ...validRegistration,
+      name: "AFOLABI Temiloluwa",
+      firstName: "Temiloluwa",
+      lastName: "Afolabi",
+    });
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data.firstName).toBeUndefined();
-      expect(result.data.lastName).toBeUndefined();
+      expect(result.data.name).toBe("AFOLABI Temiloluwa");
+      expect("firstName" in result.data).toBe(false);
+      expect("lastName" in result.data).toBe(false);
     }
   });
 
-  it("accepts null structured names for clearing a profile value", () => {
-    expect(updateProfileSchema.safeParse({ firstName: null }).success).toBe(true);
+  it("accepts a full-name profile update and compatible name-part updates", () => {
+    expect(updateProfileSchema.safeParse({ name: "Ada Okafor" }).success).toBe(true);
+    expect(updateProfileSchema.safeParse({ firstName: "Ada", lastName: "Okafor" }).success).toBe(true);
   });
 
-  it("exposes only the canonical identity fields", () => {
+  it("rejects attempts to clear both name parts", () => {
+    expect(updateProfileSchema.safeParse({ firstName: null, lastName: null }).success).toBe(false);
+  });
+
+  it("exposes only the canonical registration fields", () => {
     const registration = registerSchema.safeParse({
       ...validRegistration,
       firstName: "Temiloluwa",
@@ -46,19 +50,29 @@ describe("member identity validation", () => {
     expect(registration.success).toBe(true);
     if (registration.success) {
       expect(Object.keys(registration.data)).toEqual([
-        "email", "password", "name", "firstName", "lastName", "departmentId", "academicLevel",
+        "email", "password", "name", "departmentId", "academicLevel",
         "gender", "programDurationYears",
       ]);
     }
 
-    const profile = updateProfileSchema.safeParse({ firstName: "Temiloluwa", lastName: "Afolabi" });
+    const profile = updateProfileSchema.safeParse({ name: "Temiloluwa Afolabi" });
     expect(profile.success).toBe(true);
     if (profile.success) {
-      expect(Object.keys(profile.data)).toEqual(["firstName", "lastName"]);
+      expect(Object.keys(profile.data)).toEqual(["name"]);
     }
   });
 
-  it("rejects empty structured names instead of persisting an empty value", () => {
+  it("rejects empty full names instead of persisting an empty value", () => {
+    expect(updateProfileSchema.safeParse({ name: "  " }).success).toBe(false);
     expect(updateProfileSchema.safeParse({ firstName: "  " }).success).toBe(false);
+  });
+
+  it("splits on whitespace and preserves the remaining full surname", () => {
+    expect(splitMemberName("  Ada   Grace  Okafor  ")).toEqual({
+      firstName: "Ada",
+      lastName: "Grace Okafor",
+    });
+    expect(splitMemberName("Ada")).toEqual({ firstName: "Ada", lastName: null });
+    expect(splitMemberName("   ")).toEqual({ firstName: null, lastName: null });
   });
 });

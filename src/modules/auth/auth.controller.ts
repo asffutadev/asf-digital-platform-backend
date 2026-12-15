@@ -13,6 +13,7 @@ import { requestMagicLink } from "./auth.service.js";
 import { resolveAuthorization } from "../authorization/authorization.resolver.js";
 import { changePasswordSchema } from "./auth.validation.js";
 import { changePassword as changePasswordService } from "./auth.service.js";
+import { splitMemberName } from "../../utils/memberName.js";
 
 export async function register(req: Request, res: Response, next: NextFunction) {
   try {
@@ -36,8 +37,7 @@ export async function register(req: Request, res: Response, next: NextFunction) 
         id: user.id,
         email: user.email,
         name: user.name,
-        firstName: user.firstName,
-        lastName: user.lastName,
+        ...splitMemberName(user.name),
         department: user.department,
         departmentId: user.departmentId,
         gender: user.gender,
@@ -80,8 +80,7 @@ export async function verify(req: Request, res: Response, next: NextFunction) {
       id: user.id,
       email: user.email,
       name: user.name,
-      firstName: user.firstName,
-      lastName: user.lastName,
+      ...splitMemberName(user.name),
       department: user.department,
       departmentId: user.departmentId,
       gender: user.gender,
@@ -172,8 +171,7 @@ export async function login(req: Request, res: Response, next: NextFunction) {
       id: user.id,
       email: user.email,
       name: user.name,
-      firstName: user.firstName,
-      lastName: user.lastName,
+      ...splitMemberName(user.name),
       department: user.department,
       departmentId: user.departmentId,
       gender: user.gender,

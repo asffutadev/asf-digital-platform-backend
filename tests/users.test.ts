@@ -15,7 +15,7 @@ describe("Users (self-service profile)", () => {
     const res = await request(app).post("/api/auth/register").send({
       email: `vitest-users-${Date.now()}@example.com`,
       password: "vitestpass123",
-      name: "Vitest Users Test",
+      name: "Temiloluwa Afolabi",
       firstName: "Temiloluwa",
       lastName: "Afolabi",
       departmentId,
@@ -43,7 +43,7 @@ describe("Users (self-service profile)", () => {
     expect(res.body.data.gender).toBe("Male");
   });
 
-  it("legacy full names are not split into structured names", async () => {
+  it("derives name parts from the full name, including for legacy registrations", async () => {
     const registered = await request(app).post("/api/auth/register").send({
       email: `vitest-legacy-names-${Date.now()}@example.com`,
       password: "vitestpass123",
@@ -53,15 +53,15 @@ describe("Users (self-service profile)", () => {
       academicLevel: "100 Level",
     });
     expect(registered.status).toBe(201);
-    expect(registered.body.data.firstName).toBeNull();
-    expect(registered.body.data.lastName).toBeNull();
+    expect(registered.body.data.firstName).toBe("AFOLABI");
+    expect(registered.body.data.lastName).toBe("Temiloluwa");
 
     const legacyCookie = registered.headers["set-cookie"]![0].split(";")[0];
     const profile = await request(app).get("/api/users/profile").set("Cookie", legacyCookie);
     expect(profile.status).toBe(200);
     expect(profile.body.data.name).toBe("AFOLABI Temiloluwa");
-    expect(profile.body.data.firstName).toBeNull();
-    expect(profile.body.data.lastName).toBeNull();
+    expect(profile.body.data.firstName).toBe("AFOLABI");
+    expect(profile.body.data.lastName).toBe("Temiloluwa");
     expect(profile.body.data.gender).toBe("Female");
   });
 
@@ -71,6 +71,7 @@ describe("Users (self-service profile)", () => {
       lastName: "Okafor",
     });
     expect(updated.status).toBe(200);
+    expect(updated.body.data.name).toBe("Ada Okafor");
     expect(updated.body.data.firstName).toBe("Ada");
     expect(updated.body.data.lastName).toBe("Okafor");
     expect(updated.body.data.gender).toBe("Male");
@@ -80,6 +81,7 @@ describe("Users (self-service profile)", () => {
       firstName: "Temiloluwa",
     });
     expect(partial.status).toBe(200);
+    expect(partial.body.data.name).toBe("Temiloluwa Okafor");
     expect(partial.body.data.firstName).toBe("Temiloluwa");
     expect(partial.body.data.lastName).toBe("Okafor");
   });
