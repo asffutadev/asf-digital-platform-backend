@@ -3,6 +3,7 @@ import { db } from "../../db/index.js";
 import {
   announcements,
   bibleStudies,
+  bibleStudyImports,
   events,
   mediaAssets,
   mediaPlacements,
@@ -70,6 +71,15 @@ export async function assignAsset(key: string, assetId: string, assignedBy: stri
   return placement ?? null;
 }
 
+export async function clearPlacementAssignment(key: string) {
+  const [placement] = await db
+    .update(mediaPlacements)
+    .set({ currentAssetId: null, assignedBy: null, updatedAt: new Date() })
+    .where(eq(mediaPlacements.key, key))
+    .returning();
+  return placement ?? null;
+}
+
 export async function updateAsset(id: string, input: UpdateMediaInput) {
   const [asset] = await db
     .update(mediaAssets)
@@ -79,7 +89,7 @@ export async function updateAsset(id: string, input: UpdateMediaInput) {
   return asset ?? null;
 }
 
-export async function findAssetReferences(id: string) {
+export async function findAssetReferences(id: string, publicId: string) {
   const [
     placements,
     eventImages,
@@ -91,6 +101,7 @@ export async function findAssetReferences(id: string) {
     websiteJson,
     websiteHistory,
     bibleStudyJson,
+    importArchives,
   ] = await Promise.all([
     db.select({ id: mediaPlacements.id }).from(mediaPlacements).where(eq(mediaPlacements.currentAssetId, id)).limit(1),
     db.select({ id: events.id }).from(events).where(eq(events.imageAssetId, id)).limit(1),
@@ -131,6 +142,11 @@ export async function findAssetReferences(id: string) {
           OR ${bibleStudies.prayerPoints}::text ILIKE '%' || ${id} || '%'`
       )
       .limit(1),
+    db
+      .select({ id: bibleStudyImports.id })
+      .from(bibleStudyImports)
+      .where(eq(bibleStudyImports.archivePublicId, publicId))
+      .limit(1),
   ]);
 
   return [
@@ -144,6 +160,7 @@ export async function findAssetReferences(id: string) {
     websiteJson.length ? "website_sections.json" : null,
     websiteHistory.length ? "website_publish_history" : null,
     bibleStudyJson.length ? "bible_studies" : null,
+    importArchives.length ? "bible_study_imports" : null,
   ].filter((reference): reference is string => reference !== null);
 }
 

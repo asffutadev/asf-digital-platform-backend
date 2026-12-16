@@ -1,14 +1,27 @@
 import { describe, it, expect, afterAll, vi } from "vitest";
 import request from "supertest";
+import { eq, inArray } from "drizzle-orm";
 import { app } from "../src/app.js";
+import { db } from "../src/db/index.js";
+import { academicSessions, auditLogs, bibleStudies, bibleStudySeries, userExecutiveOffices, users } from "../src/db/schema/index.js";
 import { logResponse } from "./helpers/logResponse.js";
 import { isTuesday, generateWeeklySchedule } from "../src/utils/bibleStudySchedule.js";
-import { registerWithOffice, removeOfficesOf } from "./helpers/officeUser.js";
+import { registerWithOffice } from "./helpers/officeUser.js";
 
 vi.setConfig({ testTimeout: 300_000 });
 
-const officeUserIds: string[] = [];
-afterAll(async () => { await removeOfficesOf(officeUserIds); }, 120_000);
+const testUserIds: string[] = [];
+const testAcademicSessionId = `VITEST-${Date.now()}`;
+afterAll(async () => {
+  if (testUserIds.length > 0) {
+    await db.delete(bibleStudies).where(inArray(bibleStudies.createdBy, testUserIds));
+    await db.delete(bibleStudySeries).where(inArray(bibleStudySeries.createdBy, testUserIds));
+    await db.delete(auditLogs).where(inArray(auditLogs.actorId, testUserIds));
+    await db.delete(userExecutiveOffices).where(inArray(userExecutiveOffices.userId, testUserIds));
+    await db.delete(users).where(inArray(users.id, testUserIds));
+  }
+  await db.delete(academicSessions).where(eq(academicSessions.id, testAcademicSessionId));
+}, 120_000);
 
 
 function mostRecentTuesday(): string {
@@ -51,9 +64,16 @@ describe("Bible Study Series", () => {
   let memberCookie: string;
 
   it("setup: a Publicity Coordinator + a plain member", async () => {
+    await db.insert(academicSessions).values({
+      id: testAcademicSessionId,
+      name: "Vitest Series Session",
+      startDate: "2026-01-01",
+      endDate: "2026-12-31",
+      isActive: false,
+    });
     const publicity = await registerWithOffice("series-publicity", "publicity-coordinator");
     const member = await registerWithOffice("series-member");
-    officeUserIds.push(publicity.id);
+    testUserIds.push(publicity.id, member.id);
     adminCookie = publicity.cookie;
     memberCookie = member.cookie;
   });
@@ -153,6 +173,48 @@ describe("Bible Study Series", () => {
     thirdLessonId = lessons[2].id;
   });
 
+  it("updates series title, theme, and academic session; only Publicity can edit", async () => {
+    const updated = await request(app)
+      .patch(`/api/bible-study/series/${seriesId}`)
+      .set("Cookie", adminCookie)
+      .send({
+        title: "Vitest Updated Series",
+        theme: "Updated Test Theme",
+        academicSessionId: testAcademicSessionId,
+      });
+    expect(updated.status).toBe(200);
+    expect(updated.body.data).toMatchObject({
+      title: "Vitest Updated Series",
+      theme: "Updated Test Theme",
+      academicSessionId: testAcademicSessionId,
+    });
+
+    const clearedSession = await request(app)
+      .patch(`/api/bible-study/series/${seriesId}`)
+      .set("Cookie", adminCookie)
+      .send({ academicSessionId: null });
+    expect(clearedSession.status).toBe(200);
+    expect(clearedSession.body.data.academicSessionId).toBeNull();
+
+    const memberDenied = await request(app)
+      .patch(`/api/bible-study/series/${seriesId}`)
+      .set("Cookie", memberCookie)
+      .send({ title: "Member cannot edit" });
+    expect(memberDenied.status).toBe(403);
+
+    const emptyUpdate = await request(app)
+      .patch(`/api/bible-study/series/${seriesId}`)
+      .set("Cookie", adminCookie)
+      .send({});
+    expect(emptyUpdate.status).toBe(400);
+
+    const missing = await request(app)
+      .patch("/api/bible-study/series/00000000-0000-0000-0000-000000000000")
+      .set("Cookie", adminCookie)
+      .send({ title: "Missing series" });
+    expect(missing.status).toBe(404);
+  });
+
   it("Member sees NO lessons in the series yet (all still draft)", async () => {
     const res = await request(app).get(`/api/bible-study/series/${seriesId}`).set("Cookie", memberCookie);
     logResponse("Bible Study Series", "Member -> GET series (all draft, should be empty)", res.status, res.body);
@@ -237,10 +299,25 @@ describe("Bible Study Series", () => {
   });
 
   it("The existing standalone (pre-series) study still works, unaffected", async () => {
-    const res = await request(app).get("/api/bible-study").set("Cookie", memberCookie);
+    const standaloneLesson = {
+      ...buildLesson(900_000 + Math.floor(Math.random() * 99_999)),
+      title: "Vitest Standalone Lesson",
+      studyDate: todayStr,
+    };
+    const created = await request(app)
+      .post("/api/bible-study")
+      .set("Cookie", adminCookie)
+      .send(standaloneLesson);
+    expect(created.status).toBe(201);
+    const published = await request(app)
+      .patch(`/api/bible-study/${created.body.data.id}/publish`)
+      .set("Cookie", adminCookie);
+    expect(published.status).toBe(200);
+
+    const res = await request(app).get("/api/bible-study?limit=100").set("Cookie", memberCookie);
     logResponse("Bible Study Series", "Member -> GET /api/bible-study (standalone study check)", res.status, res.body);
     expect(res.status).toBe(200);
-    const standalone = res.body.data.find((s: any) => !s.seriesId);
+    const standalone = res.body.data.find((s: any) => s.id === created.body.data.id && !s.seriesId);
     expect(standalone).toBeDefined();
   });
 });

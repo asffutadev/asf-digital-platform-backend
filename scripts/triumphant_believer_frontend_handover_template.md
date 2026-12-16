@@ -1,5 +1,132 @@
 # Bible Study PDF Preview — Frontend Handover
 
+## Latest implementation and revalidation — 2026-12-16
+
+> This is the current status and supersedes the earlier addendum and original handover wherever they conflict. The earlier reports are retained below as historical records. Application changes remain local and uncommitted. The explicitly authorized production migrations were applied; no production records or Media Vault assets were changed.
+
+### Repository, migrations and deployment
+
+- **VERIFIED** — Backend repository `SmashRex/asf-digital-platform-backend`, branch `fix/restore-website-copy-defaults`, HEAD `4e7786adb45d69025eb3f0839d1f1178ef6e3758`. Implementation and handover edits are uncommitted and unpushed.
+- **VERIFIED** — Recent backend history includes `52d5049` (Bible Study work), `86cc8ad` (Bible Study route changes), and HEAD `4e7786a` (member-name handling).
+- **VERIFIED** — Frontend is the separate worktree `asf-frontend`, same branch, HEAD `0b3343d290adffdec7b84c5d8b6a1d86791e0d64`. It contains pre-existing unrelated member-name changes as well as this task’s Bible Study changes; unrelated files were left untouched.
+- **VERIFIED** — Production Neon started at migration 0046. `npm run db:migrate` applied 0047 (nullable `users.first_name` and `users.last_name`) and 0048 (seed empty `public.bible-study.theme` placement). A subsequent read-only check confirmed ledger 0048, both columns, and `current_asset_id = null`. No assets or user records were modified.
+- **VERIFIED** — Backend tests used `.env.test`, whose database host differs from production. The isolated test database was migrated separately. Tests never used the production database.
+- **UNVERIFIED** — Render deployment of these code changes. No commit, push or deployment was made. The production database schema being migrated does not mean the production API is running this code.
+- **UNVERIFIED** — Authenticated deployed API workflows and production login after migration; no production login or API mutation was attempted.
+
+### Current implementation status and evidence
+
+| Area | Status | Current evidence |
+|---|---|---|
+| PDF validation and size handling | **VERIFIED** | Controller checks MIME/extension, signature, empty file, extractable pages and 50-page maximum. Multer’s 10 MB limit now returns 413 / `PAYLOAD_TOO_LARGE`. Fake PDF, missing file and oversized PDF tests pass. No OCR is performed. |
+| Extraction counts, order and page provenance | **VERIFIED (fixtures only)** | Generic lesson “Introduction” no longer creates a false introductory study. Five-study fixture returns five; the 26-page fixture returns 12 ordered studies and expected foreword/preface/intro page ranges. No claim is made about arbitrary PDFs or the user’s unprovided PDF. |
+| Nested guide, references, prayers and persistence of lesson fields | **VERIFIED (fixtures/lifecycle)** | Parser/API tests cover extracted fields; acceptance lifecycle verifies nested guide, prayer points, page provenance and draft lessons persist. |
+| `POST /api/bible-study/upload-outline` persistence | **VERIFIED** | The endpoint saves a `pending_review` import in Neon and returns `importId`. `previewOnly: true` and `uploadToNeon: false` mean no final series/lessons yet; they do not mean no database write. |
+| Original PDF archival | **IMPLEMENTED, NOT RETESTED against Cloudinary** | Production-configured upload is implemented. Test mode disables Cloudinary and returns `cloudinarySave: false`; no live upload/download was made. Archive failure warns and prevents acceptance until an archive exists. |
+| Import list/detail/edit/reject/accept | **VERIFIED (isolated integration DB)** | Lifecycle tests cover all operations, review authorization, transactional acceptance, retry idempotency, draft status and archive requirement. A duplicate pending import can now attach recovered archive metadata on retry; a regression test verifies this. Archive metadata in tests is a fixture. |
+| Acceptance rollback, expiry and referenced-asset protection | **VERIFIED (isolated integration DB)** | Rollback now reaches a missing-session DB error and leaves no orphan series/asset. Expiry/reference tests pass. Import archive public IDs now block media-asset deletion. Cleanup only targeted test-created records. |
+| Series list/detail/create and archive/restore | **VERIFIED (isolated integration DB)** | Series tests cover creation, read visibility, Tuesday/date generation and draft/publication state. One Tuesday-only case was skipped because the run date was not Tuesday. |
+| `PATCH /api/bible-study/series/:id` | **VERIFIED (isolated integration DB)** | Added title, theme and academic-session edits, including clearing session, validation, missing-series and member-denial cases. Frontend series detail now has an edit form. |
+| Theme placement GET/PUT/DELETE | **VERIFIED (isolated integration DB; media provider mocked)** | Added DELETE assignment removal (does not delete asset). Tests verify empty slot, upload, assignment, replacement, denial, unassignment, asset survival and blocking deletion while assigned. Production slot is seeded but intentionally unassigned until Publicity selects an uploaded image. |
+| Media Vault frontend integration | **IMPLEMENTED, TYPECHECKED** | Corrected asset list/upload/delete paths and added theme assignment/unassignment UI. No browser-level test or live Cloudinary upload was performed. Publicity Coordinator office policy remains the write guard. |
+| Publicity vs Bible Study Coordinator authorization | **VERIFIED (isolated integration DB)** | Route-level capability/office tests pass. Mutating routes require `publicity-coordinator`; capability flags alone do not bypass that office policy. |
+| Original PDF retrieval | **PARTIALLY VERIFIED** | Lifecycle test verifies fixture URL metadata, filename, MIME and provenance. Live Cloudinary retrieval was not tested. |
+| Frontmatter scripture-reference fields | **VERIFIED in frontend fixture test** | Types and preview UI support foreword, preface and introductory-study references, tolerate older payloads that omit them, and render all three in the import flow test. |
+| Structured first/last-name database columns | **VERIFIED in production schema** | Migration 0047 is applied and both columns confirmed. Login/API behavior after deployment is not verified. |
+
+### Test results and readiness
+
+- **Passed:** backend `npm run build`.
+- **Passed:** backend `npm test -- tests/bibleStudy.test.ts tests/bibleStudyImportLifecycle.test.ts tests/bibleStudySeries.test.ts tests/bibleStudyThemeMedia.test.ts tests/publicityAccess.test.ts` — final run: 5 files, 39 passed, 1 skipped, 40 total, including the duplicate-import archive association regression test; dedicated `.env.test` DB; media provider mocked.
+- **Passed separately after the archive-retry fix:** `npm test -- tests/bibleStudyImportLifecycle.test.ts` — 1 file, 5 passed.
+- **Passed:** frontend `npm run lint` (`tsc --noEmit`).
+- **Passed:** frontend Bible Study service + import-flow tests — 2 files, 33 passed; import-flow rerun with frontmatter-reference assertions — 6 passed.
+- **Passed:** production migration command, followed by read-only verification of migration 0048, name columns, and unassigned placement.
+- **Not tested:** user’s PDF, live Cloudinary, production login, authenticated Render endpoints, deployed browser flows, and full test suites.
+- **Google AI Studio:** **READY FOR FRONTEND CONTRACT INTEGRATION**, but **NOT READY FOR production sign-off** until code changes are reviewed/committed/deployed and authenticated API plus Cloudinary behavior are tested in the intended environment.
+
+## Historical revalidation baseline — pre-implementation, 2026-12-16
+
+> The following status, endpoint table, test results and deployment statements record the earlier pre-fix verification only. They are retained for history and are superseded by “Latest implementation and revalidation” above; do not treat them as current.
+
+### Repository and deployment state
+
+- **VERIFIED** — Repository: `SmashRex/asf-digital-platform-backend`; branch: `fix/restore-website-copy-defaults`; HEAD: `4e7786adb45d69025eb3f0839d1f1178ef6e3758`.
+- **VERIFIED** — At the start of this revalidation the backend worktree was clean. HEAD matched `origin/fix/restore-website-copy-defaults`; therefore the code commit was committed and pushed before this documentation update.
+- **VERIFIED** — Relevant history includes `52d5049` (Bible Study work), `86cc8ad` (Bible Study route/honorific changes), and HEAD `4e7786a` (member name-field consolidation). This verifies code changed after the earlier handover baseline.
+- **UNVERIFIED** — Whether the currently running Render application contains HEAD `4e7786a`. Render `/health` and `/ready` returned healthy, but those responses do not identify a deployed commit.
+- **PARTIALLY VERIFIED** — The deployed API was checked only through public health/readiness and `GET /api/media/placements/public.bible-study.theme` (404). Authenticated Bible Study APIs were not called on Render.
+- **VERIFIED** — Production Neon was inspected read-only. Its migration ledger contains 0044–0046; relevant Bible Study schema objects and `source_page_range`/`nested_study_guide` exist. Production `users` has `name` and does not have `first_name`/`last_name`; current backend schema/code no longer selects those legacy columns.
+- **VERIFIED** — A separate `.env.test` Neon host was used for integration tests; it is not the production host. Test database migration history includes 0047. No migration was run against either database.
+- **PARTIALLY VERIFIED** — `npx drizzle-kit check` passed. SQL migrations are present through 0047, while checked-in Drizzle snapshots stop at 0043; future schema-generation parity was not tested. A passing journal check is not proof of production schema equivalence.
+
+### Current findings and endpoint status
+
+| Claim / endpoint | Status | Revalidation evidence and correction |
+|---|---|---|
+| PDF upload validation | **PARTIALLY VERIFIED** | `src/modules/bible-study/bibleStudy.controller.ts` and `bibleStudy.routes.ts` enforce one PDF, `.pdf` filename, MIME, PDF signature, text extraction, a 10 MB upload limit and a 50-page limit. Fake-PDF and missing-file cases passed in `tests/bibleStudy.test.ts`; no over-size or over-page test was run. Multer errors, including the 10 MB limit, are mapped by `handleUpload` to HTTP 400 / `INVALID_FILE`, not the 413/`PAYLOAD_TOO_LARGE` contract some clients may expect. No OCR is performed. |
+| Page-aware extraction and section order | **PARTIALLY VERIFIED** | `src/utils/pdfOutlineExtractor.ts` retains page text, section order and page ranges. The 26-page fixture API test passed with 12 studies and expected foreword, preface and introductory-study page ranges. This verifies that fixture and its expected structure, not accuracy for arbitrary PDFs. |
+| Existing 5-study sample fixture | **FAILED** | `tests/bibleStudy.test.ts` still expects 5 studies, but current `POST /api/bible-study/upload-outline` returned 6. Assertions after the count were not reached. Resolve whether the extra detected block is valid or a false positive, then update implementation or fixture expectation; do not treat the old count as verified. |
+| Nested study-guide extraction | **IMPLEMENTED, NOT RETESTED** | The parser builds nested items and the import/lesson schemas support them. The 26-page test does not assert the extracted nested tree, and the actual user PDF was not supplied here. |
+| Scripture references and prayer points | **PARTIALLY VERIFIED** | Parser/API fixture assertions cover extracted reference data and prayer-point fields; accepted-lesson lifecycle tests cover storing those fields. This is fixture evidence only. Backend front-matter sections also contain `scriptureReferences`. |
+| `POST /api/bible-study/upload-outline` persistence | **VERIFIED** | The route calls `createImport` and stores a `pending_review` import in Neon. `persistence.previewOnly: true` and `uploadToNeon: false` mean no final series/lesson rows are created yet; they do **not** mean the request is database-write-free. The same response declares `importRecordSaved: true` and returns `importId`. The existing test title “without persistence” is misleading: its assertion confirms `importRecordSaved: true`. |
+| Original PDF archival to Cloudinary | **IMPLEMENTED, NOT RETESTED** | Upload/archive logic is present in `bibleStudy.controller.ts`; the configured production provider was deliberately not invoked. `.env.test` has no Cloudinary setup. Archive errors are caught and returned as warnings while the import can still be saved; consequently an HTTP success does not prove an archive exists. Acceptance then requires the archive. The upload controller does not return the frontend-mapped `MEDIA_UPLOAD_FAILED` error for this path. |
+| `GET /imports`, `GET /imports/:id`, `PUT /imports/:id`, reject | **VERIFIED** | `tests/bibleStudyImportLifecycle.test.ts` passed “supports listing, retrieving, reviewing, rejecting, validation and authorization.” These routes are present in `src/modules/bible-study/bibleStudy.routes.ts`; only pending-review imports are editable/rejectable. |
+| `POST /imports/:id/accept`: normal creation, draft status and retry idempotency | **VERIFIED** | The lifecycle test “accepts atomically, is idempotent under retry, and preserves lesson/document data through restore” passed; series tests also confirmed accepted/created lessons remain drafts until published. The test archive URL is a fixture, not a live Cloudinary object. |
+| Acceptance rollback on database failure | **PARTIALLY VERIFIED** | `tests/bibleStudyImportLifecycle.test.ts` intended to force a missing-session database failure, but its request omitted the required series/lesson theme. Validation returned 400 before the transaction; the expected 500/rollback path was not exercised. Transactional code exists, but this failure scenario is not verified. |
+| Import expiry and archive-reference protection | **VERIFIED** | The lifecycle expiry test passed for eligible/accepted/referenced records. `src/modules/bible-study/bibleStudyImportCleanup.service.ts` checks media-asset and other-import references before deleting an expired Cloudinary object, and the scheduled job runs daily at 03:15 Africa/Lagos. Default retention is 7 days. No production cleanup was run. |
+| `GET/POST /series`, `GET /series/:id` | **PARTIALLY VERIFIED** | Series integration tests exercised creation, validation, member visibility and draft/publication behavior; 1 series test failed because it expected a pre-existing standalone study absent from the isolated test database. |
+| `PATCH /api/bible-study/series/:id` for title/theme/session editing | **NOT IMPLEMENTED** | No general series-update route or service exists. Only `PATCH /series/:id/archive` and `/restore` are implemented. The frontend cannot edit a series title, theme or academic session after creation through this API. |
+| Theme placement `GET /api/media/placements/public.bible-study.theme` | **PARTIALLY VERIFIED** | Route exists, but production returned 404 because that placement row is absent. No placement was created or changed. |
+| Theme placement `PUT` / placement `DELETE` | **PARTIALLY VERIFIED** / **NOT IMPLEMENTED** | `PUT /api/media/placements/:key` exists and is protected by the Publicity Coordinator office, but assignment/replacement was not retested. No `DELETE /api/media/placements/:key` route exists. `DELETE /api/media/assets/:id` is a different operation and may delete an unreferenced underlying asset; it is not placement removal. No asset or placement mutation was attempted. |
+| Protection against deleting referenced Media Vault assets | **IMPLEMENTED, NOT RETESTED** | `src/modules/media/media.service.ts` checks asset references before asset deletion. Import cleanup separately retains referenced assets. No asset-delete request was made, preserving the user's no-deletion requirement. |
+| Authorization: Publicity Coordinator vs. capability scopes | **PARTIALLY VERIFIED** | Upload/import/series write and Media Vault management routes use `requireOffice("publicity-coordinator")`, not `media:manage` or `bible_study:manage`. The passing import lifecycle test confirms a Publicity Coordinator path and ordinary-member denial. By code, a Publicity Coordinator is admitted irrespective of those capability flags, while a Bible Study Coordinator with only `bible_study:manage` does not satisfy this office guard. The requested capability/role combinations were not separately exercised with live test accounts. |
+| Original-PDF retrieval | **PARTIALLY VERIFIED** | Lifecycle test retrieved expected filename, MIME type and page provenance for a fixture archive. The route returns a URL rather than proxying bytes. A real Cloudinary upload and download were not tested. |
+| Frontmatter contract in frontend | **PARTIALLY VERIFIED** | Backend `FrontMatterSection` includes `scriptureReferences`; frontend `src/types/bibleStudy.ts` omits it. `DocumentPreviewPanel.tsx` also does not render those references for foreword/preface or the introductory-study card. These values can be extracted yet remain unavailable to the frontend review UI. Backend intro is also represented as study 1; the UI presents the intro metadata card as well as the editable lesson list, so confirm whether that two-place presentation is intended. |
+| Frontend import workflow | **VERIFIED (mocked/unit scope)** | Frontend import-flow and Bible Study service tests passed (33/33). These tests do not call the deployed backend and do not verify Cloudinary or production data. Frontend supports upload, persistent import review, save, reject, accept, nested-study fields, provenance and archive URL handling. |
+
+### Previous handover statements that remain correct
+
+- **VERIFIED** — The listed upload, import lifecycle, series create/read, lesson, publish/unpublish/archive and original-PDF retrieval routes exist, subject to the route limitations above.
+- **VERIFIED** — Upload is a review/preview stage for final Bible Study content, while still creating a persistent import record.
+- **VERIFIED** — First acceptance associates the archived PDF, creates the series and lessons transactionally in code; accepted lessons remain drafts, and retries are idempotent in the passing lifecycle test.
+- **VERIFIED** — Accepted lesson data supports `nestedStudyGuide`, `scriptureReferences`, `prayerPoints` and `sourcePageRange`; original-PDF retrieval returns a stored URL and provenance metadata.
+- **VERIFIED** — Series start dates are validated as Tuesdays and lesson dates are generated weekly.
+
+### Previous handover statements that are outdated, incomplete or incorrect
+
+- The phrase “preview without persistence” is inaccurate if it implies no Neon write. A pending-review import row is persisted; only final series/lesson creation waits for acceptance.
+- The prior acceptance rollback test did not reach the transaction because its payload failed theme validation. Rollback under an actual database failure remains unverified.
+- The sample PDF’s former expected count of five is not the current route result; it returned six. Do not rely on that assertion until the discrepancy is resolved.
+- Frontend type definitions omit backend front-matter scripture-reference fields, and the review UI does not render them.
+- An upload archive failure is a warning/absent archive, not the documented `MEDIA_UPLOAD_FAILED` response from this controller.
+- There is no series edit `PATCH /series/:id` and no placement-removal `DELETE /placements/:key`.
+- The placement `public.bible-study.theme` is not present in production, despite the endpoint being implemented.
+- Acceptance’s per-lesson theme may be omitted when a series theme is supplied (or every lesson must supply a theme); the older interface presents lesson theme as always required.
+- Production schema was rechecked read-only and has migrations 0044–0046. Migration 0047 appears only in the separate test database in this verification.
+
+### Tests actually executed
+
+- **Passed:** `npm test -- tests/pdfOutlineExtractor.test.ts tests/bibleStudy.validation.test.ts` — 2 files, 8 tests passed.
+- **Passed:** `npx drizzle-kit check`.
+- **Passed:** frontend `npm test -- src/components/admin/__tests__/BibleStudyImportFlow.test.tsx src/services/bibleStudy/__tests__/bibleStudy.service.test.ts` — 2 files, 33 tests passed.
+- **Mixed:** `npm test -- tests/bibleStudy.test.ts tests/bibleStudyImportLifecycle.test.ts tests/bibleStudySeries.test.ts tests/publicityAccess.test.ts` — 4 files; 22 passed, 11 failed, 1 skipped (34 total). The principal failures were the 5-versus-6 extraction expectation; a rollback test rejected with 400 before reaching the transaction; a standalone-study expectation against an empty isolated fixture; and `publicityAccess.test.ts` setup registration returned 400, causing dependent missing-cookie failures. Authorization claims from that suite are not treated as verified.
+- The `tests/bibleStudyThemeMedia.test.ts` suite was not run: it mutates a placement and invokes Cloudinary, while the test environment has no isolated Cloudinary configuration. No production assets or placements were touched.
+- **Not tested:** the user’s actual PDF (not provided, as instructed); live Cloudinary archival/retrieval; authenticated deployed API workflows; production mutation endpoints; series update; placement assignment/removal; the transactional rollback failure path.
+
+### Deployment and frontend readiness
+
+- **Implemented locally:** current source at HEAD above.
+- **Committed and pushed:** source HEAD `4e7786a` matched the tracked remote before this documentation-only edit.
+- **Documentation:** this revalidation is an uncommitted update to this file; it has not been pushed.
+- **Deployed on Render / deployed commit:** **UNVERIFIED**. Health and readiness passed, but no deployed build identifier was returned and no deployment was triggered.
+- **Production Neon:** schema/migration state **VERIFIED read-only**; no production writes/migrations were made.
+- **Google AI Studio integration readiness:** **NOT READY for final integration sign-off.** Priorities: resolve the 5-vs-6 fixture result; decide/add series editing; provision the theme placement and specify safe unassignment (without deleting assets); clarify role vs capability policy and test the requested combinations; correct frontend frontmatter scripture-reference types/rendering; exercise Cloudinary on an isolated provider; and repair/replace the stale rollback and authorization test setup before relying on those assertions.
+
+---
+
+## Original handover baseline (retained)
+
 ## Preview endpoint
 
 ```text

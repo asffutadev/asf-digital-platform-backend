@@ -1,11 +1,11 @@
 import { db } from "../../db/index.js";
 import { bibleStudies, bibleStudySeries, bibleStudyImports, mediaAssets } from "../../db/schema/index.js";
-import { eq, and, asc, desc, count, inArray, sql } from "drizzle-orm";
+import { eq, and, asc, desc, count, inArray, isNull, sql } from "drizzle-orm";
 import type { Transaction } from "../../db/index.js";
 import { AppError } from "../../errors/appError.js";
 import { recordAudit } from "../../utils/auditLog.js";
 import { generateWeeklySchedule } from "../../utils/bibleStudySchedule.js";
-import type { CreateSeriesInput } from "./bibleStudy.validation.js";
+import type { CreateSeriesInput, UpdateSeriesInput } from "./bibleStudy.validation.js";
 
 export async function listStudies(includeUnpublished: boolean, page: number, limit: number, status?: "draft" | "published" | "archived") {
   const conditions = [];
@@ -86,6 +86,15 @@ export async function findSeriesById(id: string) {
   return db.query.bibleStudySeries.findFirst({ where: eq(bibleStudySeries.id, id) });
 }
 
+export async function updateSeries(id: string, input: UpdateSeriesInput) {
+  const [series] = await db
+    .update(bibleStudySeries)
+    .set({ ...input, updatedAt: new Date() })
+    .where(eq(bibleStudySeries.id, id))
+    .returning();
+  return series ?? null;
+}
+
 export async function listSeries(includeUnpublished: boolean, page: number, limit: number) {
   const where = includeUnpublished
     ? undefined
@@ -143,6 +152,28 @@ export async function findImportById(id: string) {
 
 export async function findImportBySha256(sha256: string) {
   return db.query.bibleStudyImports.findFirst({ where: eq(bibleStudyImports.sha256, sha256) });
+}
+
+export async function attachArchiveToPendingImport(
+  id: string,
+  archive: {
+    archiveProvider: string;
+    archivePublicId: string;
+    archiveUrl: string;
+    archiveFormat: string;
+    archiveBytes: number;
+  }
+) {
+  const [updated] = await db
+    .update(bibleStudyImports)
+    .set({ ...archive, updatedAt: new Date() })
+    .where(and(
+      eq(bibleStudyImports.id, id),
+      eq(bibleStudyImports.status, "pending_review"),
+      isNull(bibleStudyImports.archivePublicId)
+    ))
+    .returning();
+  return updated ?? findImportById(id);
 }
 
 export async function listImports(status?: "processing" | "pending_review" | "accepted" | "rejected" | "expired", page = 1, limit = 20) {

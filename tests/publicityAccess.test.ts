@@ -1,21 +1,22 @@
 import { afterAll, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import { randomUUID } from "node:crypto";
-import { inArray } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { app } from "../src/app.js";
 import { db } from "../src/db/index.js";
-import { userExecutiveOffices } from "../src/db/schema/index.js";
+import { auditLogs, capabilities, userCapabilities, userExecutiveOffices, users } from "../src/db/schema/index.js";
 
 vi.setConfig({ testTimeout: 300_000 });
 
 const stamp = Date.now();
 const createdUserIds: string[] = [];
 const someId = randomUUID();
+const createdCapabilityIds: string[] = [];
 
 async function registerMember(label: string) {
   const res = await request(app).post("/api/auth/register").send({
     email: `vitest-pubacc-${label}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}@example.com`,
-    password: "vitestpass123", name: `PubAccess ${label} ${stamp}`, departmentId: "computer-science", gender: "Male", academicLevel: "500 Level",
+    password: "vitestpass123", name: `PubAccess ${label} ${stamp}`, departmentId: "other", gender: "Male", academicLevel: "500 Level",
   });
   expect(res.status).toBe(201);
   const id = res.body.data.id as string;
@@ -50,11 +51,13 @@ const protectedRoutes: [Method, string][] = [
   ["post", "/api/media/assets"],
   ["delete", `/api/media/assets/${someId}`],
   ["put", "/api/media/placements/public.bible-study.theme"],
+  ["delete", "/api/media/placements/public.bible-study.theme"],
   ["get", "/api/bible-study/aliases"],
   ["post", "/api/bible-study/aliases"],
   ["post", "/api/bible-study/book-aliases"],
   ["post", "/api/bible-study/upload-outline"],
   ["post", "/api/bible-study/series"],
+  ["patch", `/api/bible-study/series/${someId}`],
   ["post", "/api/bible-study"],
   ["put", `/api/bible-study/${someId}`],
   ["patch", `/api/bible-study/${someId}/publish`],
@@ -62,30 +65,52 @@ const protectedRoutes: [Method, string][] = [
 
 describe("Publicity office access", () => {
   let publicity: { id: string; cookie: string };
+  let bibleStudyCoordinator: { id: string; cookie: string };
   let president: { id: string; cookie: string };
   let outsider: { id: string; cookie: string };
   let adminCookie: string;
 
   afterAll(async () => {
     if (createdUserIds.length > 0) {
+      await db.delete(userCapabilities).where(inArray(userCapabilities.userId, createdUserIds));
       await db.delete(userExecutiveOffices).where(inArray(userExecutiveOffices.userId, createdUserIds));
+      await db.delete(auditLogs).where(inArray(auditLogs.actorId, createdUserIds));
+      await db.delete(users).where(inArray(users.id, createdUserIds));
+    }
+    if (createdCapabilityIds.length > 0) {
+      await db.delete(capabilities).where(inArray(capabilities.id, createdCapabilityIds));
     }
   }, 120_000);
 
   it("setup: Publicity, President and ordinary members, plus the Technical Administrator login", async () => {
     publicity = await registerMember("publicity");
+    bibleStudyCoordinator = await registerMember("bible-study-coordinator");
     president = await registerMember("president");
     outsider = await registerMember("outsider");
+    const technicalAdmin = await registerMember("technical-admin");
     await db.insert(userExecutiveOffices).values([
       { userId: publicity.id, officeId: "publicity-coordinator" },
+      { userId: bibleStudyCoordinator.id, officeId: "bible-study-coordinator" },
       { userId: president.id, officeId: "president" },
     ]);
-    const login = await request(app).post("/api/auth/login").send({
-      email: process.env.SMOKE_ADMIN_EMAIL || "test2@example.com",
-      password: process.env.SMOKE_ADMIN_PASSWORD || "AdminTest2026x",
-    });
-    expect(login.status).toBe(200);
-    adminCookie = login.headers["set-cookie"]![0].split(";")[0];
+    for (const [id, name] of [
+      ["technical_head", "Technical Head"],
+      ["media:manage", "Media Management"],
+      ["bible_study:manage", "Bible Study Management"],
+    ]) {
+      const capability = await db.query.capabilities.findFirst({ where: eq(capabilities.id, id) });
+      if (!capability) {
+        await db.insert(capabilities).values({ id, name });
+        createdCapabilityIds.push(id);
+      }
+    }
+    await db.insert(userCapabilities).values([
+      { userId: publicity.id, capabilityId: "media:manage" },
+      { userId: publicity.id, capabilityId: "bible_study:manage" },
+      { userId: bibleStudyCoordinator.id, capabilityId: "bible_study:manage" },
+      { userId: technicalAdmin.id, capabilityId: "technical_head" },
+    ]);
+    adminCookie = technicalAdmin.cookie;
   });
 
   it("the Publicity office unlocks the publicity dashboard", async () => {
@@ -108,6 +133,15 @@ describe("Publicity office access", () => {
     const upload = await call("post", "/api/media/assets", publicity.cookie);
     expect(upload.status).toBe(400);
     expect(upload.body.error.code).toBe("NO_FILE");
+  });
+
+  it("Bible Study capability alone does not grant Publicity-office writes", async () => {
+    const importList = await call("get", "/api/bible-study/imports", bibleStudyCoordinator.cookie);
+    expect(importList.status).toBe(403);
+    const mediaList = await call("get", "/api/media/assets", bibleStudyCoordinator.cookie);
+    expect(mediaList.status).toBe(403);
+    const upload = await call("post", "/api/bible-study/upload-outline", bibleStudyCoordinator.cookie);
+    expect(upload.status).toBe(403);
   });
 
   for (const actor of ["president", "admin", "outsider"] as const) {

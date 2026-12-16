@@ -15,7 +15,7 @@ import {
 } from "../src/db/schema/index.js";
 import { cleanupExpiredBibleStudyImports } from "../src/modules/bible-study/bibleStudyImportCleanup.service.js";
 import { createImport } from "../src/modules/bible-study/bibleStudy.service.js";
-import { registerWithOffice, removeOfficesOf } from "./helpers/officeUser.js";
+import { registerWithOffice } from "./helpers/officeUser.js";
 
 const startDate = "2026-06-02";
 
@@ -191,6 +191,43 @@ describe("Bible Study import lifecycle", () => {
     expect(memberCannotArchive.status).toBe(403);
   });
 
+  it("attaches a recovered PDF archive to an existing pending duplicate", async () => {
+    const sha256 = `archive-retry-${Date.now()}`.padEnd(64, "0").slice(0, 64);
+    const initial = await createImport({
+      originalFilename: "archive-retry.pdf",
+      mimeType: "application/pdf",
+      sizeBytes: 128,
+      sha256,
+      pageCount: 1,
+      extractedPayload: { studies: [] },
+    }, publicityUser.id);
+    importIds.push(initial.import.id);
+    expect(initial.import.archivePublicId).toBeNull();
+
+    const retried = await createImport({
+      originalFilename: "archive-retry.pdf",
+      mimeType: "application/pdf",
+      sizeBytes: 128,
+      sha256,
+      pageCount: 1,
+      extractedPayload: { studies: [] },
+      archiveProvider: "cloudinary",
+      archivePublicId: "lifecycle/archive-retry",
+      archiveUrl: "https://example.invalid/archive-retry.pdf",
+      archiveFormat: "pdf",
+      archiveBytes: 128,
+    }, publicityUser.id);
+
+    expect(retried.duplicate).toBe(true);
+    expect(retried.import.id).toBe(initial.import.id);
+    expect(retried.import).toMatchObject({
+      status: "pending_review",
+      archiveProvider: "cloudinary",
+      archivePublicId: "lifecycle/archive-retry",
+      archiveUrl: "https://example.invalid/archive-retry.pdf",
+    });
+  });
+
   it("accepts atomically, is idempotent under retry, and preserves lesson/document data through restore", async () => {
     const pending = await createPendingImport("accept");
     const review = await request(app)
@@ -303,6 +340,7 @@ describe("Bible Study import lifecycle", () => {
       .set("Cookie", publicityUser.cookie)
       .send({
         title: "Rollback test",
+        theme: "Rollback test theme",
         startDate,
         academicSessionId: "missing-test-session",
         lessons: [acceptedLesson(1, { startPage: 1, endPage: 1 })],
@@ -326,7 +364,7 @@ describe("Bible Study import lifecycle", () => {
 
   it("expires only eligible imports and keeps referenced or accepted documents", async () => {
     const referencedPublicId = "lifecycle/referenced";
-    await db.insert(mediaAssets).values({
+    const [referencedAsset] = await db.insert(mediaAssets).values({
       provider: "cloudinary",
       publicId: referencedPublicId,
       secureUrl: "https://example.invalid/referenced.pdf",
@@ -339,8 +377,15 @@ describe("Bible Study import lifecycle", () => {
       height: null,
       category: "Document",
       createdBy: publicityUser.id,
-    });
+    }).returning({ id: mediaAssets.id });
     const stale = await createPendingImport("stale", referencedPublicId);
+    const blockedAssetDeletion = await request(app)
+      .delete(`/api/media/assets/${referencedAsset.id}`)
+      .set("Cookie", publicityUser.cookie);
+    expect(blockedAssetDeletion.status).toBe(409);
+    expect(blockedAssetDeletion.body.error.code).toBe("MEDIA_ASSET_IN_USE");
+    expect(await db.query.mediaAssets.findFirst({ where: eq(mediaAssets.id, referencedAsset.id) })).toBeDefined();
+
     const accepted = await createPendingImport("accepted-retention");
     await db.update(bibleStudyImports)
       .set({ status: "accepted", expiresAt: new Date("2020-01-01T00:00:00Z") })

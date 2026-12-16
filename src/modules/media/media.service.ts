@@ -85,6 +85,13 @@ export async function assignAsset(key: string, assetId: string, assignedBy: stri
   return getPlacement(key);
 }
 
+export async function clearPlacementAssignment(key: string) {
+  const placement = await repository.findPlacementByKey(key);
+  if (!placement) throw AppError.notFound("Media placement not found", "MEDIA_PLACEMENT_NOT_FOUND");
+  await repository.clearPlacementAssignment(key);
+  return { key, asset: null };
+}
+
 export async function listAssets(filters: ListMediaQuery) {
   const result = await repository.listAssets(filters);
   return { data: result.rows.map(toAssetResponse), total: result.total };
@@ -107,7 +114,7 @@ export async function deleteAsset(id: string) {
   const asset = await repository.findAssetById(id);
   if (!asset) throw AppError.notFound("Media asset not found", "MEDIA_ASSET_NOT_FOUND");
 
-  const references = await repository.findAssetReferences(id);
+  const references = await repository.findAssetReferences(id, asset.publicId);
   if (references.length > 0) {
     throw AppError.conflict("Media asset is still referenced", "MEDIA_ASSET_IN_USE", { references });
   }
