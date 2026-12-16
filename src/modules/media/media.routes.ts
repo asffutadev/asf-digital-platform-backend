@@ -3,6 +3,7 @@ import { requireAuth } from "../../middleware/requireAuth.js";
 import { requireOffice } from "../../middleware/requireOffice.js";
 import {
   assignAsset,
+  clearPlacementAssignment,
   getPlacement,
   handleUpload,
   getAsset,
@@ -24,4 +25,5 @@ mediaRouter.post("/assets", handleUpload, uploadAsset);
 mediaRouter.get("/assets/:id", getAsset);
 mediaRouter.patch("/assets/:id", updateAsset);
 mediaRouter.delete("/assets/:id", removeAsset);
+mediaRouter.delete("/placements/:key", clearPlacementAssignment);
 mediaRouter.put("/placements/:key", assignAsset);

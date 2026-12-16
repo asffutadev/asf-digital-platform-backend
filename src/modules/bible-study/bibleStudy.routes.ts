@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { requireAuth } from "../../middleware/requireAuth.js";
 import { requireOffice } from "../../middleware/requireOffice.js";
-import { list, current, getById, create, update, publish, unpublish, archive, uploadOutline, uploadMiddleware, createSeries, getSeries, listSeries, getOriginalPdf, listImports, getImport, updateImport, rejectImport, acceptImport, archiveSeries, restoreSeries } from "./bibleStudy.controller.js";
+import { list, current, getById, create, update, publish, unpublish, archive, uploadOutline, uploadMiddleware, createSeries, getSeries, listSeries, getOriginalPdf, listImports, getImport, updateImport, rejectImport, acceptImport, archiveSeries, restoreSeries, updateSeries } from "./bibleStudy.controller.js";
 import * as aliasRepo from "./outlineAliases.repository.js";
 import * as bookAliasRepo from "./bibleBookAliases.repository.js";
 import { sendSuccess } from "../../utils/apiResponse.js";
@@ -15,6 +15,9 @@ export const bibleStudyRouter = Router();
 
 function handleUpload(req: any, res: any, next: any) {
   uploadMiddleware(req, res, (err: unknown) => {
+    if (err instanceof multer.MulterError && err.code === "LIMIT_FILE_SIZE") {
+      return next(new AppError("The PDF exceeds the 10 MB upload limit", 413, "PAYLOAD_TOO_LARGE"));
+    }
     if (err instanceof multer.MulterError || err instanceof Error) {
       return next(AppError.badRequest(err.message, "INVALID_FILE"));
     }
@@ -69,6 +72,7 @@ bibleStudyRouter.post("/imports/:id/accept", requireAuth, requireOffice("publici
 bibleStudyRouter.post("/series", requireAuth, requireOffice("publicity-coordinator"), createSeries);
 bibleStudyRouter.get("/series", requireAuth, listSeries);
 bibleStudyRouter.get("/series/:id", requireAuth, getSeries);
+bibleStudyRouter.patch("/series/:id", requireAuth, requireOffice("publicity-coordinator"), updateSeries);
 bibleStudyRouter.patch("/series/:id/archive", requireAuth, requireOffice("publicity-coordinator"), archiveSeries);
 bibleStudyRouter.patch("/series/:id/restore", requireAuth, requireOffice("publicity-coordinator"), restoreSeries);
 

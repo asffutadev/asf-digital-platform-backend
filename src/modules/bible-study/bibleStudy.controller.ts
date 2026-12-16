@@ -2,7 +2,7 @@ import type { Request, Response, NextFunction } from "express";
 import multer from "multer";
 import { PDFParse } from "pdf-parse";
 import { createHash } from "node:crypto";
-import { createBibleStudySchema, updateBibleStudySchema, createSeriesSchema, bibleStudyListQuerySchema, acceptImportSchema, rejectImportSchema, updateImportSchema, importListQuerySchema, seriesListQuerySchema as serviceSeriesListQuerySchema } from "./bibleStudy.validation.js";
+import { createBibleStudySchema, updateBibleStudySchema, createSeriesSchema, updateSeriesSchema, bibleStudyListQuerySchema, acceptImportSchema, rejectImportSchema, updateImportSchema, importListQuerySchema, seriesListQuerySchema as serviceSeriesListQuerySchema } from "./bibleStudy.validation.js";
 import * as service from "./bibleStudy.service.js";
 import { sendSuccess } from "../../utils/apiResponse.js";
 import { AppError } from "../../errors/appError.js";
@@ -202,6 +202,26 @@ export async function uploadOutline(req: Request, res: Response, next: NextFunct
       archiveBytes: outlineArchive?.sizeBytes,
     }, req.user!.id);
     preview.importId = importResult.import.id;
+    const savedArchive = importResult.import;
+    if (
+      savedArchive.archiveProvider === "cloudinary" &&
+      savedArchive.archivePublicId &&
+      savedArchive.archiveUrl
+    ) {
+      preview.outlineArchive = {
+        provider: "cloudinary",
+        publicId: savedArchive.archivePublicId,
+        secureUrl: savedArchive.archiveUrl,
+        resourceType: "raw",
+        format: savedArchive.archiveFormat ?? "pdf",
+        sizeBytes: savedArchive.archiveBytes ?? savedArchive.sizeBytes,
+        sha256: savedArchive.sha256,
+        originalFilename: savedArchive.originalFilename,
+      };
+      preview.persistence.cloudinarySave = true;
+    } else {
+      preview.persistence.cloudinarySave = false;
+    }
 
     return sendSuccess(
       res,
@@ -375,6 +395,22 @@ export async function listSeries(req: Request, res: Response, next: NextFunction
       page: parsed.data.page,
       limit: parsed.data.limit,
     });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function updateSeries(req: Request, res: Response, next: NextFunction) {
+  try {
+    const parsed = updateSeriesSchema.safeParse(req.body);
+    if (!parsed.success) {
+      throw AppError.badRequest("Invalid series update", "VALIDATION_ERROR", parsed.error.flatten().fieldErrors);
+    }
+    return sendSuccess(
+      res,
+      await service.updateSeries(req.params.id as string, parsed.data, req.user!.id),
+      "Series updated"
+    );
   } catch (err) {
     next(err);
   }

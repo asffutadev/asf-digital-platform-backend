@@ -165,6 +165,15 @@ export async function assignAsset(req: Request, res: Response, next: NextFunctio
   }
 }
 
+export async function clearPlacementAssignment(req: Request, res: Response, next: NextFunction) {
+  try {
+    const key = parsePlacementKey(req.params.key as string);
+    return sendSuccess(res, await service.clearPlacementAssignment(key), "Media placement cleared");
+  } catch (error) {
+    next(error);
+  }
+}
+
 export function handleUpload(req: Request, res: Response, next: NextFunction) {
   uploadMiddleware(req, res, (error: unknown) => {
     if (error instanceof multer.MulterError || error instanceof Error) {

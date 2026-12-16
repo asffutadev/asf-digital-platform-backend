@@ -5,7 +5,7 @@ import { app } from "../src/app.js";
 import { logResponse } from "./helpers/logResponse.js";
 import { registerWithOffice, removeOfficesOf } from "./helpers/officeUser.js";
 import { db } from "../src/db/index.js";
-import { inArray, or } from "drizzle-orm";
+import { eq, inArray, or } from "drizzle-orm";
 import { auditLogs, bibleStudies, bibleStudyImports, bibleStudySeries, mediaAssets, users } from "../src/db/schema/index.js";
 
 vi.setConfig({ testTimeout: 300_000 });
@@ -132,6 +132,7 @@ describe("Bible Study", () => {
     const studies: ExtractedBibleStudy[] = res.body.data.studies;
     expect(res.body.data.studiesFound).toBe(5);
     expect(studies).toHaveLength(5);
+    expect(res.body.data.document.introductoryStudy).toBeNull();
     expect(studies.map(({ extracted }) => extracted.studyGuide.length)).toEqual([4, 3, 3, 3, 3]);
     expect(studies.map(({ extracted }) => extracted.aims.length)).toEqual([3, 3, 2, 3, 3]);
     expect(studies.map(({ extracted }) => extracted.studyHeading)).toEqual([
@@ -164,7 +165,7 @@ describe("Bible Study", () => {
     );
   });
 
-  it("Admin preview-uploads the complete 26-page manual without persistence", async () => {
+  it("saves a pending review for the complete 26-page manual without creating lessons", async () => {
     const completePdf = path.resolve("tests/fixtures/truimphant believeer.pdf");
     const res = await request(app)
       .post("/api/bible-study/upload-outline")
@@ -180,6 +181,14 @@ describe("Bible Study", () => {
     expect(res.body.data.studies.map((study: any) => study.lessonNumberGuess)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
     expect(res.body.data.persistence).toEqual({ previewOnly: true, uploadToNeon: false, importRecordSaved: true, cloudinarySave: false });
     expect(res.body.data.outlineAsset).toBeUndefined();
+    expect(res.body.data.importId).toBeTruthy();
+    const savedImport = await db.query.bibleStudyImports.findFirst({
+      where: eq(bibleStudyImports.id, res.body.data.importId),
+    });
+    expect(savedImport).toMatchObject({
+      status: "pending_review",
+      originalFilename: "truimphant believeer.pdf",
+    });
   });
 
   it("Uploading a non-PDF file is rejected", async () => {
@@ -196,6 +205,18 @@ describe("Bible Study", () => {
     const res = await request(app).post("/api/bible-study/upload-outline").set("Cookie", adminCookie);
     logResponse("Bible Study", "Admin -> upload with no file", res.status, res.body);
     expect(res.status).toBe(400);
+  });
+
+  it("rejects PDFs larger than 10 MB with a payload-too-large response", async () => {
+    const res = await request(app)
+      .post("/api/bible-study/upload-outline")
+      .set("Cookie", adminCookie)
+      .attach("file", Buffer.alloc(10 * 1024 * 1024 + 1), {
+        filename: "too-large.pdf",
+        contentType: "application/pdf",
+      });
+    expect(res.status).toBe(413);
+    expect(res.body.error.code).toBe("PAYLOAD_TOO_LARGE");
   });
 
   it("Requesting a study by a fake/nonexistent ID returns 404, not a crash", async () => {

@@ -655,7 +655,7 @@ export async function extractDocumentPreview(
 
   const introPageIndex = pages.findIndex((page, index) =>
     index > Math.max(forewordPageIndex, prefacePageIndex) &&
-    /(?:INTRODUCTORY\s+(?:STUDY|SECTION)|INTRODUCTION)\b/i.test(page.text)
+    /INTRODUCTORY\s+(?:STUDY|SECTION)\b/i.test(page.text)
   );
   const introPages = introPageIndex >= 0
     ? pages.slice(introPageIndex, Math.min(introPageIndex + 2, pages.length))

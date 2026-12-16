@@ -121,6 +121,14 @@ export const createSeriesSchema = z.object({
 
 export type CreateSeriesInput = z.infer<typeof createSeriesSchema>;
 
+export const updateSeriesSchema = z.object({
+  title: z.string().trim().min(2).max(255).optional(),
+  theme: z.string().trim().min(2).max(255).nullable().optional(),
+  academicSessionId: z.string().trim().min(1).max(20).nullable().optional(),
+}).strict().refine((value) => Object.keys(value).length > 0, "At least one series field is required");
+
+export type UpdateSeriesInput = z.infer<typeof updateSeriesSchema>;
+
 export const updateImportSchema = z.object({
   reviewedPayload: z.record(z.string(), z.any()),
 }).strict();

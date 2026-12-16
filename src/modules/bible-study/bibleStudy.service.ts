@@ -3,7 +3,7 @@ import { AppError } from "../../errors/appError.js";
 import { env } from "../../config/env.config.js";
 import * as repo from "./bibleStudy.repository.js";
 import type { CreateBibleStudyInput, UpdateBibleStudyInput } from "./bibleStudy.validation.js";
-import type { CreateSeriesInput } from "./bibleStudy.validation.js";
+import type { CreateSeriesInput, UpdateSeriesInput } from "./bibleStudy.validation.js";
 import { isTuesday, generateWeeklySchedule } from "../../utils/bibleStudySchedule.js";
 import { recordAudit } from "../../utils/auditLog.js";
 import type { PageProvenance } from "../../types/bibleStudy.js";
@@ -110,6 +110,25 @@ export async function getSeriesById(id: string, canSeeUnpublished: boolean) {
   return { series, lessons: visibleLessons };
 }
 
+export async function updateSeries(id: string, input: UpdateSeriesInput, updatedBy: string) {
+  const existing = await repo.findSeriesById(id);
+  if (!existing) {
+    throw AppError.notFound("Bible Study series not found", "SERIES_NOT_FOUND");
+  }
+  const updated = await repo.updateSeries(id, input);
+  if (!updated) {
+    throw AppError.notFound("Bible Study series not found", "SERIES_NOT_FOUND");
+  }
+  await recordAudit({
+    actorId: updatedBy,
+    action: "bible-study.series.updated",
+    targetType: "bible_study_series",
+    targetId: id,
+    metadata: { fields: Object.keys(input) },
+  });
+  return updated;
+}
+
 export async function getSeriesList(canSeeUnpublished: boolean, page: number, limit: number) {
   return repo.listSeries(canSeeUnpublished, page, limit);
 }
@@ -148,14 +167,32 @@ export async function createImport(input: {
 }, createdBy: string) {
   const duplicate = await repo.findImportBySha256(input.sha256);
   if (duplicate && duplicate.status !== "expired" && duplicate.status !== "rejected") {
+    let existingImport = duplicate;
+    if (
+      duplicate.status === "pending_review" &&
+      !duplicate.archivePublicId &&
+      input.archiveProvider &&
+      input.archivePublicId &&
+      input.archiveUrl &&
+      input.archiveFormat &&
+      input.archiveBytes !== undefined
+    ) {
+      existingImport = await repo.attachArchiveToPendingImport(duplicate.id, {
+        archiveProvider: input.archiveProvider,
+        archivePublicId: input.archivePublicId,
+        archiveUrl: input.archiveUrl,
+        archiveFormat: input.archiveFormat,
+        archiveBytes: input.archiveBytes,
+      }) ?? duplicate;
+    }
     await recordAudit({
       actorId: createdBy,
       action: "bible-study.import.duplicate",
       targetType: "bible_study_import",
-      targetId: duplicate.id,
+      targetId: existingImport.id,
       metadata: { sha256: input.sha256 },
     });
-    return { import: duplicate, duplicate: true };
+    return { import: existingImport, duplicate: true };
   }
   const importRow = await repo.createImport({
     ...input,
